@@ -920,6 +920,50 @@ class MochiRepositoryTest {
         val cashMovements = repo.accountMovements(cash.id).filter { it.sourceEntryId == entryId }
         assertEquals(-7000L, bankMovements.single().deltaMinor)
         assertEquals(7100L, cashMovements.single().deltaMinor)
+
+        val fxEntry = repo.linkedEntries(entryId).single()
+        assertEquals(EntryType.INCOME, fxEntry.type)
+        assertEquals(100L, fxEntry.amountMinor)
+        assertFalse(fxEntry.affectsAssets)
+        assertEquals(EntrySource.TRANSFER_FEE, fxEntry.source)
+        assertEquals(100L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
+    }
+
+    @Test
+    fun crossCurrencyTransferLossAndAtomicTrashRestore() = runBlocking {
+        val bank = account("银行卡")
+        val cash = account("现金")
+        db.accountDao().update(bank.copy(currency = "USD"))
+        val entryId = repo.addTransfer(
+            ledgerId = ledgerId(),
+            fromAccountId = bank.id,
+            toAccountId = cash.id,
+            amountMinor = 7100,
+            occurredAt = at(5),
+            note = "换汇亏损",
+            feeMinor = 0,
+            counterAmountMinor = 7000,
+            counterOriginalAmountMinor = 7000,
+            counterRateMicros = 1_000_000,
+        )
+        val fxEntry = repo.linkedEntries(entryId).single()
+        assertEquals(EntryType.EXPENSE, fxEntry.type)
+        assertEquals(100L, fxEntry.amountMinor)
+        assertFalse(fxEntry.affectsAssets)
+        assertEquals(-100L, repo.netWorthNow())
+
+        val groupKey = repo.deleteEntry(entryId)!!
+        assertNull(repo.entry(entryId))
+        assertNull(repo.entry(fxEntry.id))
+        assertEquals(0L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
+
+        repo.restoreTrashGroup(groupKey)
+        assertNotNull(repo.entry(entryId))
+        assertNotNull(repo.entry(fxEntry.id))
+        assertEquals(-100L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
     }
 
     @Test
@@ -939,16 +983,66 @@ class MochiRepositoryTest {
             categoryId = "cat-other-expense-other",
         )
         val plan = repo.installmentPlans(ledgerId()).single()
+        assertNotNull(plan.sourceEntryId)
         val first = repo.installmentItems(plan.id).first()
         repo.payInstallmentItem(plan.id, first.id)
         val secondCall = repo.payInstallmentItem(plan.id, first.id)
         assertEquals(first.id, repo.installmentItems(plan.id).first().id)
         val entries = db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE)
             .filter { it.merchant == "电脑分期" }
-        assertEquals(2, entries.size) // 1 transfer + 1 fee
+        assertEquals(3, entries.size) // 1 purchase expense + 1 transfer + 1 fee
+        assertEquals(800L, balance("信用卡"))
+        assertEquals(-500L, balance("银行卡"))
         // 重复调用不重复生成
-        assertEquals(2, db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE).filter { it.merchant == "电脑分期" }.size)
+        assertEquals(3, db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE).filter { it.merchant == "电脑分期" }.size)
         assertTrue(secondCall != null)
+        assertTrue(repo.invariantIssues().isEmpty())
+    }
+
+    @Test
+    fun statementInstallmentSkipsPurchaseLegAndAutoPaySurfacesFailures() = runBlocking {
+        val bank = account("银行卡")
+        val card = account("信用卡")
+        repo.createInstallmentPlan(
+            ledgerId = ledgerId(),
+            mode = "statement",
+            title = "账单分期",
+            totalMinor = 900,
+            periods = 3,
+            feeMinor = 0,
+            startDate = at(20),
+            accountId = bank.id,
+            creditAccountId = card.id,
+        )
+        val stmtPlan = repo.installmentPlans(ledgerId()).single { it.title == "账单分期" }
+        assertNull(stmtPlan.sourceEntryId)
+        val first = repo.installmentItems(stmtPlan.id).first()
+        repo.payInstallmentItem(stmtPlan.id, first.id)
+        val stmtEntries = db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE)
+            .filter { it.merchant == "账单分期" }
+        assertEquals(1, stmtEntries.size)
+
+        val lateBank = repo.createAccount(
+            name = "定期账户",
+            type = AccountType.ASSET,
+            subtype = AccountType.BANK,
+            openingBalanceMinor = 5_000L,
+            openingDate = at(15),
+        )
+        repo.createInstallmentPlan(
+            ledgerId = ledgerId(),
+            mode = "statement",
+            title = "失败分期",
+            totalMinor = 600,
+            periods = 2,
+            feeMinor = 0,
+            startDate = at(2),
+            accountId = lateBank.id,
+            creditAccountId = card.id,
+        )
+        val autoResult = repo.autoPayDueInstallments(today)
+        assertTrue(autoResult.failures.any { it.planTitle == "失败分期" && it.reason.contains("开账日") })
+        assertTrue(repo.recentOperations().any { it.kind == "installment_error" && it.detail.contains("失败分期") })
     }
 
 

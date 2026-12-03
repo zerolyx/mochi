@@ -67,8 +67,8 @@ class RecurringReminderWorker(
                         }
                     }
                 }
-            // 已配置账户的分期计划：到期自动生成还款转账和手续费支出。
-            runCatching { repo.autoPayDueInstallments(today) }
+            // 已配置账户的分期计划：到期自动生成还款转账和手续费支出；单期失败已记入操作日志。
+            repo.autoPayDueInstallments(today)
             Result.success()
         } catch (e: CancellationException) {
             throw e

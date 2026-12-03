@@ -278,7 +278,11 @@ object MochiBackup {
      */
     private val DEVICE_LOCAL_PREF_KEYS = setOf(
         "app_lock_pin_hash",
+        "app_lock_failed_attempts",
+        "app_lock_lockout_until_ms",
         "app_lock",
+        "auto_backup_wrapped_key",
+        "auto_backup_wrapped_iv",
         "external_backup_tree",
         "external_backup_status",
         "selected_ledger",

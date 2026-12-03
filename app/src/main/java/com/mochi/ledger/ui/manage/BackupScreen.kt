@@ -369,6 +369,12 @@ fun BackupScreen(vm: MochiViewModel, onBack: () -> Unit) {
                                     color = if (autoBackupSummary != null) tones.pine else tones.muted,
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
+                                Text(
+                                    "默认使用本机密钥 AES-GCM 加密保存；换机迁移请使用上方手动导出并设置密码",
+                                    style = MochiType.note,
+                                    color = tones.muted,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
                             }
                         }
                         Spacer(Modifier.height(12.dp))

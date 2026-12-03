@@ -814,21 +814,49 @@ fun MochiRoot(
                             pm.hasSystemFeature("android.hardware.biometrics.face")
                     } else false
                 }
+                var lockoutSeconds by remember { mutableStateOf(0L) }
+                LaunchedEffect(needsPin) {
+                    if (needsPin) {
+                        lockoutSeconds = AppLockStore.lockoutRemainingSeconds(view.context)
+                    }
+                }
+                LaunchedEffect(lockoutSeconds) {
+                    if (lockoutSeconds > 0L) {
+                        kotlinx.coroutines.delay(1_000L)
+                        lockoutSeconds = AppLockStore.lockoutRemainingSeconds(view.context)
+                        if (lockoutSeconds == 0L && pinError?.startsWith("错误次数过多") == true) {
+                            pinError = null
+                        }
+                    }
+                }
                 fun submitPin() {
-                    if (!verifying && pinText.isNotEmpty()) {
+                    if (!verifying && pinText.isNotEmpty() && lockoutSeconds <= 0L) {
                         undoScope.launch {
                             verifying = true
                             // PBKDF2 是故意慢的：放到后台线程，避免解锁瞬间掉帧。
-                            val ok = withContext(Dispatchers.Default) {
-                                AppLockStore.verify(view.context, pinText)
+                            val result = withContext(Dispatchers.Default) {
+                                AppLockStore.verifyWithLockout(view.context, pinText)
                             }
                             verifying = false
-                            if (ok) {
-                                vm.unlockSession()
-                                pinText = ""
-                                pinError = null
-                            } else {
-                                pinError = "PIN 不正确"
+                            when (result) {
+                                AppLockStore.PinVerifyResult.Success -> {
+                                    vm.unlockSession()
+                                    pinText = ""
+                                    pinError = null
+                                    lockoutSeconds = 0L
+                                }
+                                is AppLockStore.PinVerifyResult.Invalid -> {
+                                    pinError = if (result.remainingAttemptsBeforeLockout > 0) {
+                                        "PIN 不正确（还可尝试 ${result.remainingAttemptsBeforeLockout} 次）"
+                                    } else {
+                                        "PIN 不正确"
+                                    }
+                                }
+                                is AppLockStore.PinVerifyResult.LockedOut -> {
+                                    lockoutSeconds = result.remainingSeconds
+                                    pinText = ""
+                                    pinError = "错误次数过多，请 ${result.remainingSeconds} 秒后再试"
+                                }
                             }
                         }
                     }
@@ -856,7 +884,7 @@ fun MochiRoot(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(bottom = 14.dp),
                     ) {
-                        val slotCount = maxOf(4, pinText.length).coerceAtMost(8)
+                        val slotCount = maxOf(6, pinText.length).coerceAtMost(8)
                         repeat(slotCount) { index ->
                             val filled = index < pinText.length
                             Box(
@@ -868,9 +896,15 @@ fun MochiRoot(
                             )
                         }
                     }
-                    if (pinError != null) {
-                        Text(pinError!!, style = MochiType.note, color = tones.coral, modifier = Modifier.padding(bottom = 10.dp))
+                    val activeLockoutText = if (lockoutSeconds > 0L) {
+                        "错误次数过多，请 $lockoutSeconds 秒后再试"
+                    } else {
+                        pinError
                     }
+                    if (activeLockoutText != null) {
+                        Text(activeLockoutText, style = MochiType.note, color = tones.coral, modifier = Modifier.padding(bottom = 10.dp))
+                    }
+                    val inputEnabled = !verifying && lockoutSeconds <= 0L
                     Column(
                         modifier = Modifier.widthIn(max = 280.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -889,7 +923,7 @@ fun MochiRoot(
                                             .height(48.dp)
                                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                                             .background(tones.soft)
-                                            .clickable(enabled = !verifying) {
+                                            .clickable(enabled = inputEnabled) {
                                                 pinError = null
                                                 when (key) {
                                                     "clear" -> pinText = ""
@@ -916,9 +950,13 @@ fun MochiRoot(
                     }
                     Spacer(Modifier.height(14.dp))
                     com.mochi.ledger.ui.components.MochiButton(
-                        if (verifying) "校验中…" else "解锁",
+                        when {
+                            verifying -> "校验中…"
+                            lockoutSeconds > 0L -> "已锁定（${lockoutSeconds}s）"
+                            else -> "解锁"
+                        },
                         ::submitPin,
-                        enabled = !verifying && pinText.isNotEmpty(),
+                        enabled = inputEnabled && pinText.isNotEmpty(),
                     )
                     if (canBiometric && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                         Spacer(Modifier.height(10.dp))

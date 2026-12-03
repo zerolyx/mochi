@@ -6,6 +6,7 @@ import com.mochi.ledger.domain.AccountingRules
 import com.mochi.ledger.domain.Money
 import com.mochi.ledger.domain.NewEntry
 import com.mochi.ledger.domain.RecurringSchedule
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import java.time.Instant
@@ -19,6 +20,18 @@ data class UpcomingBill(
     val dueDate: LocalDate,
     val periodKey: String,
     val daysAway: Long,
+)
+
+data class AutoPayFailure(
+    val planId: String,
+    val itemId: String,
+    val planTitle: String,
+    val reason: String,
+)
+
+data class AutoPayResult(
+    val paid: Int,
+    val failures: List<AutoPayFailure>,
 )
 
 /**
@@ -613,8 +626,26 @@ class MochiRepository(private val db: MochiDatabase) {
             require(accountDao.byId(accountId)?.account?.archived == false) { "还款账户不可用" }
             require(accountDao.byId(creditAccountId)?.account?.archived == false) { "信用卡账户不可用" }
         }
-        val planId = newId("inst")
         val now = System.currentTimeMillis()
+        val purchaseEntryId = if (mode == "purchase" && creditAccountId != null) {
+            insertEntryLocked(
+                NewEntry(
+                    ledgerId = ledgerId,
+                    type = EntryType.EXPENSE,
+                    amountMinor = totalMinor,
+                    categoryId = categoryId ?: resolveActiveCategory("cat-other-expense-other", "cat-other-expense-other"),
+                    primaryAccountId = creditAccountId,
+                    occurredAt = startDate,
+                    merchant = title.trim(),
+                    note = "分期购买 · 共 ${periods} 期",
+                    source = EntrySource.MANUAL,
+                ),
+                now,
+            )
+        } else {
+            null
+        }
+        val planId = newId("inst")
         installmentDao.insertPlan(
             InstallmentPlanEntity(
                 id = planId,
@@ -625,6 +656,7 @@ class MochiRepository(private val db: MochiDatabase) {
                 periods = periods,
                 feeMinor = feeMinor,
                 startDate = startDate,
+                sourceEntryId = purchaseEntryId,
                 createdAt = now,
                 accountId = accountId,
                 creditAccountId = creditAccountId,
@@ -693,7 +725,7 @@ class MochiRepository(private val db: MochiDatabase) {
                         ledgerId = plan.ledgerId,
                         type = EntryType.EXPENSE,
                         amountMinor = item.feeMinor,
-                        categoryId = plan.categoryId ?: "cat-other-expense-other",
+                        categoryId = resolveActiveCategory("cat-finance-cost-fee", plan.categoryId ?: "cat-other-expense-other"),
                         primaryAccountId = fromId,
                         occurredAt = item.occurredAt,
                         merchant = plan.title,
@@ -710,18 +742,45 @@ class MochiRepository(private val db: MochiDatabase) {
             transferId
         }
 
-    /** 自动补齐所有已到期、已配置账户的分期。 */
-    suspend fun autoPayDueInstallments(today: java.time.LocalDate = java.time.LocalDate.now()): Int {
+    /** 自动补齐所有已到期、已配置账户的分期，并将失败记入操作日志与返回值。 */
+    suspend fun autoPayDueInstallments(today: java.time.LocalDate = java.time.LocalDate.now()): AutoPayResult {
         var paid = 0
+        val failures = mutableListOf<AutoPayFailure>()
+        val zone = java.time.ZoneId.systemDefault()
         installmentDao.unpaidItems().forEach { item ->
             val plan = installmentDao.plan(item.planId) ?: return@forEach
-            if (plan.status != "active" || plan.accountId == null || plan.creditAccountId == null) return@forEach
-            val due = java.time.Instant.ofEpochMilli(item.occurredAt)
-                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            if (due.isAfter(today)) return@forEach
-            runCatching { payInstallmentItem(plan.id, item.id) }.onSuccess { if (it != null) paid++ }
+            val eligible = plan.status == "active" && plan.accountId != null && plan.creditAccountId != null
+            val due = java.time.Instant.ofEpochMilli(item.occurredAt).atZone(zone).toLocalDate()
+            if (!eligible || due.isAfter(today)) return@forEach
+            val failure = tryAutoPayItem(plan, item)
+            if (failure == null) paid++ else failures += failure
         }
-        return paid
+        return AutoPayResult(paid, failures)
+    }
+
+    private suspend fun tryAutoPayItem(plan: InstallmentPlanEntity, item: InstallmentItemEntity): AutoPayFailure? {
+        return try {
+            payInstallmentItem(plan.id, item.id)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            recordAutoPayFailure(plan, item, e.message)
+        } catch (e: IllegalStateException) {
+            recordAutoPayFailure(plan, item, e.message)
+        } catch (e: android.database.sqlite.SQLiteException) {
+            recordAutoPayFailure(plan, item, e.message)
+        }
+    }
+
+    private suspend fun recordAutoPayFailure(
+        plan: InstallmentPlanEntity,
+        item: InstallmentItemEntity,
+        message: String?,
+    ): AutoPayFailure {
+        val reason = message ?: "自动扣款失败"
+        logOperation("installment_error", "分期自动扣款失败「${plan.title}」第 ${item.periodIndex + 1} 期：$reason", null)
+        return AutoPayFailure(plan.id, item.id, plan.title, reason)
     }
 
     suspend fun accountFlowTotals(accountId: String, from: Long, to: Long): Long =
@@ -990,6 +1049,39 @@ class MochiRepository(private val db: MochiDatabase) {
             ),
             now,
         )
+        if (counterAmountMinor != null && counterAmountMinor != amountMinor) {
+            val diff = counterAmountMinor - amountMinor
+            val fxDraft = if (diff < 0L) {
+                NewEntry(
+                    ledgerId = ledgerId,
+                    type = EntryType.EXPENSE,
+                    amountMinor = -diff,
+                    categoryId = resolveActiveCategory("cat-finance-cost-fee", "cat-other-expense-other"),
+                    primaryAccountId = null,
+                    occurredAt = occurredAt,
+                    merchant = "汇兑差额",
+                    note = "跨币种转账汇兑损益",
+                    source = EntrySource.TRANSFER_FEE,
+                    linkedEntryId = id,
+                    affectsAssets = false,
+                )
+            } else {
+                NewEntry(
+                    ledgerId = ledgerId,
+                    type = EntryType.INCOME,
+                    amountMinor = diff,
+                    categoryId = resolveActiveCategory("cat-other-income-other", "cat-other-income-other"),
+                    primaryAccountId = null,
+                    occurredAt = occurredAt,
+                    merchant = "汇兑差额",
+                    note = "跨币种转账汇兑收益",
+                    source = EntrySource.TRANSFER_FEE,
+                    linkedEntryId = id,
+                    affectsAssets = false,
+                )
+            }
+            insertEntryLocked(fxDraft, now)
+        }
         if (feeMinor > 0) {
             insertEntryLocked(
                 NewEntry(
@@ -1111,18 +1203,19 @@ class MochiRepository(private val db: MochiDatabase) {
         require(!hasDeletionReference(entryId)) {
             "这笔流水已用于固定开销或分期还款，请先到对应页面处理"
         }
-        // 原消费被删除时，关联退款一起进同一回收分组；恢复时整组写回。
-        val refunds = entryDao.linkedTo(entryId).filter { it.type == EntryType.REFUND }
-        refunds.forEach { refund ->
-            require(!hasSpecialReference(refund.id)) { "关联退款被其他关系引用，先处理关联" }
+        // 原消费/转账被删除时，关联退款或汇兑差额一起进同一回收分组；恢复时整组写回。
+        val linkedChildren = entryDao.linkedTo(entryId)
+            .filter { it.type == EntryType.REFUND || it.source == EntrySource.TRANSFER_FEE }
+        linkedChildren.forEach { child ->
+            require(!hasSpecialReference(child.id)) { "关联流水被其他关系引用，先处理关联" }
         }
         claims.filter { it.status == ClaimStatus.CANCELLED }.forEach { reimbursementDao.delete(it.id) }
         val groupKey = newId("tg")
-        (listOf(entry) + refunds).forEach { target -> trashOneLocked(target, groupKey) }
+        (listOf(entry) + linkedChildren).forEach { target -> trashOneLocked(target, groupKey) }
         logOperation(
             "delete",
             "移入回收站：${EntryType.label(entry.type)} ${Money.formatMinor(entry.amountMinor)}" +
-                if (refunds.isEmpty()) "" else " + ${refunds.size} 笔退款",
+                if (linkedChildren.isEmpty()) "" else " + ${linkedChildren.size} 笔关联流水",
             null,
         )
         groupKey
@@ -1157,9 +1250,10 @@ class MochiRepository(private val db: MochiDatabase) {
     suspend fun restoreTrash(trashId: String): String = db.withTransaction {
         val trash = trashDao.byId(trashId) ?: error("回收站记录不存在")
         val group = if (trash.groupKey.isBlank()) listOf(trash) else trashDao.byGroup(trash.groupKey)
+        val ordered = group.map { item -> item to TrashCodec.decodeEntry(item.entryJson) }
+            .sortedBy { (_, entry) -> if (entry.linkedEntryId == null) 0 else 1 }
         var restoredId = ""
-        group.forEach { item ->
-            val entry = TrashCodec.decodeEntry(item.entryJson)
+        ordered.forEach { (item, entry) ->
             // 同一 id 已存在说明数据已被恢复过或状态异常：报错回滚，不能静默丢弃回收站记录。
             require(entryDao.byId(entry.id) == null) { "这笔流水已经存在，无法重复恢复" }
             require(ledgerDao.byId(entry.ledgerId) != null) { "这笔流水所属账本已不存在，无法恢复" }
@@ -2639,6 +2733,9 @@ class MochiRepository(private val db: MochiDatabase) {
         recurringDao.countEntryRefs(entryId) > 0 ||
             installmentDao.countEntryRefs(entryId) > 0 ||
             installmentDao.countPlanSourceRefs(entryId) > 0
+
+    private suspend fun resolveActiveCategory(preferredId: String, fallbackId: String): String =
+        categoryDao.byId(preferredId)?.takeIf { !it.archived }?.id ?: fallbackId
 
     private suspend fun validateCategory(draft: NewEntry) {
         val categoryId = draft.categoryId ?: return

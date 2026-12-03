@@ -342,13 +342,13 @@ fun SettingsScreen(vm: MochiViewModel, onBack: () -> Unit) {
         var error by remember { mutableStateOf<String?>(null) }
         ManageEditorDialog(
             title = "设置应用锁 PIN",
-            subtitle = "请输入 4–8 位数字密码",
+            subtitle = "请输入 6–8 位数字密码",
             error = error,
             confirmLabel = "保存",
             onDismiss = { showPinSetup = false },
             onConfirm = {
                 when {
-                    pin.length !in 4..8 -> error = "PIN 需要 4–8 位数字"
+                    pin.length !in 6..8 -> error = "PIN 需要 6–8 位数字"
                     pin != confirm -> error = "两次输入不一致"
                     else -> {
                         AppLockStore.setPin(context, pin)
@@ -362,7 +362,7 @@ fun SettingsScreen(vm: MochiViewModel, onBack: () -> Unit) {
             MochiTextField(
                 value = pin,
                 onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
-                label = "4–8 位数字 PIN",
+                label = "6–8 位数字 PIN",
                 keyboardType = KeyboardType.NumberPassword,
             )
             MochiTextField(

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.mochi.ledger.MochiApplication
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 class LocalBackupWorker(
@@ -12,8 +13,13 @@ class LocalBackupWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as? MochiApplication ?: return Result.failure()
-        return runCatching {
-            val payload = MochiBackup.export(app.database, context = app)
+        return try {
+            val passphrase = LocalBackupKeyManager.getOrCreatePassphrase(app)
+            val payload = try {
+                MochiBackup.export(app.database, passphrase = passphrase, context = app)
+            } finally {
+                passphrase.fill('\u0000')
+            }
             val dir = File(app.filesDir, "backups").apply { mkdirs() }
             val target = File(dir, "mochi-auto-${System.currentTimeMillis()}.json")
             // 先写临时文件再改名：中途被杀不会留下半个 JSON 覆盖掉可用的旧备份。
@@ -29,10 +35,14 @@ class LocalBackupWorker(
                 ?.drop(3)
                 ?.forEach { it.delete() }
             Result.success()
-        }.getOrElse { failure ->
-            // 数据超过上限（IllegalArgumentException）重试也不会成功，直接失败等下次周期任务；
-            // 其他 IO 问题重试。
-            if (failure is IllegalArgumentException) Result.failure() else Result.retry()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (failure: IllegalArgumentException) {
+            Result.failure()
+        } catch (_: java.io.IOException) {
+            Result.retry()
+        } catch (_: java.security.GeneralSecurityException) {
+            Result.failure()
         }
     }
 }
