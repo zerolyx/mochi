@@ -40,7 +40,7 @@ jobs:
 
       - name: Upload Debug APK Artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mochi-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -49,7 +49,7 @@ jobs:
 
       - name: Upload Lint Report Artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mochi-lint-report
           path: app/build/reports/lint-results-debug.html
