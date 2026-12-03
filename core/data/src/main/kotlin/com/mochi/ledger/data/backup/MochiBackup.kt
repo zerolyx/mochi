@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
+import com.mochi.ledger.data.EntryMeta
 import com.mochi.ledger.data.MochiDatabase
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,7 +40,8 @@ data class RestoreResult(
  *   {schema, app, exportedAt, encrypted, kdf, cipher, payload} // AES-GCM 加密
  */
 object MochiBackup {
-    private const val SCHEMA = 1
+    private const val SCHEMA = 2
+    private const val SCHEMA_V1 = 1
     private const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
     private const val KDF_ITERATIONS = 120_000
     private const val KDF_MIN_ITERATIONS = 10_000
@@ -47,9 +49,9 @@ object MochiBackup {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
-    private const val AAD = "mochi-backup|schema=1"
+    private fun aadForSchema(schema: Int): String = "mochi-backup|schema=$schema"
 
-    private val tables = listOf(
+    private val tablesV1 = listOf(
         "ledger",
         "account",
         "category",
@@ -75,6 +77,16 @@ object MochiBackup {
         "installment_plan",
         "installment_item",
     )
+
+    private val tablesV2 = tablesV1 + listOf(
+        "entry_split",
+        "entry_payment",
+        "entry_template",
+        "import_category_rule",
+        "hidden_memory",
+    )
+
+    private val tables = tablesV2
 
     fun export(
         db: MochiDatabase,
@@ -144,7 +156,7 @@ object MochiBackup {
             val key = deriveKey(passphrase!!, salt, KDF_ITERATIONS)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(AAD.toByteArray(StandardCharsets.UTF_8))
+            cipher.updateAAD(aadForSchema(SCHEMA).toByteArray(StandardCharsets.UTF_8))
             val cipherText = cipher.doFinal(payloadJson.toByteArray(StandardCharsets.UTF_8))
             root.put("payloadFormat", 2)
             root.put(
@@ -184,20 +196,22 @@ object MochiBackup {
             "备份文件超过 32 MiB，拒绝恢复"
         }
         val root = runCatching { JSONObject(json) }.getOrElse { error("备份文件不是有效 JSON") }
-        require(root.optInt("schema", 0) == SCHEMA) { "备份版本不匹配，当前版本只支持 schema $SCHEMA" }
+        val backupSchema = root.optInt("schema", 0)
+        require(backupSchema == SCHEMA_V1 || backupSchema == SCHEMA) {
+            "备份版本不匹配，当前版本只支持 schema $SCHEMA_V1 或 $SCHEMA"
+        }
         require(root.optString("app") == "mochi") { "这不是 Mochi 的备份文件" }
+        val expectedTables = if (backupSchema == SCHEMA_V1) tablesV1 else tablesV2
 
         var preferencesObject: JSONObject? = null
         val encrypted = root.optBoolean("encrypted", false)
         val tablesObject = if (encrypted) {
-            val payload = decryptTables(root, passphrase)
+            val payload = decryptTables(root, passphrase, aadForSchema(backupSchema))
             val nestedTables = payload.optJSONObject("tables")
             if (nestedTables != null) {
-                // 新格式：tables 与 preferences 都受同一 AES-GCM 载荷保护。
                 preferencesObject = payload.optJSONObject("preferences")
                 nestedTables
             } else {
-                // 旧格式：payload 只有 tables，偏好明文在外层；继续读取但不冒充已认证。
                 preferencesObject = root.optJSONObject("preferences")
                 payload
             }
@@ -214,7 +228,7 @@ object MochiBackup {
         }
 
         val data = mutableMapOf<String, List<JSONObject>>()
-        tables.forEach { table ->
+        expectedTables.forEach { table ->
             require(tablesObject.has(table)) { "备份缺少表：$table，拒绝恢复" }
             val array = tablesObject.optJSONArray(table) ?: error("备份表格式错误：$table")
             data[table] = (0 until array.length()).map { index ->
@@ -226,8 +240,8 @@ object MochiBackup {
 
         db.withTransaction {
             val sqlite = db.openHelper.writableDatabase
-            tables.reversed().forEach { table -> sqlite.delete(table, null, null) }
-            tables.forEach { table ->
+            tablesV2.reversed().forEach { table -> sqlite.delete(table, null, null) }
+            expectedTables.forEach { table ->
                 data[table].orEmpty().forEach { row ->
                     val values = ContentValues()
                     row.keys().forEach { key ->
@@ -249,7 +263,6 @@ object MochiBackup {
                         "恢复 $table 时写入失败，已回滚"
                     }
                 }
-                // 写入后核对行数，避免冲突/类型转换静默丢行。
                 val actual = sqlite.query("SELECT COUNT(*) FROM $table").use { cursor ->
                     cursor.moveToFirst()
                     cursor.getInt(0)
@@ -258,11 +271,37 @@ object MochiBackup {
                     "恢复 $table 后行数不一致，已回滚"
                 }
             }
+            if (backupSchema == SCHEMA_V1) {
+                backfillSplitsAndPaymentsAfterRestore(sqlite)
+            }
+            sqlite.execSQL("INSERT INTO `entry_fts`(`entry_fts`) VALUES('rebuild')")
         }
         if (context != null) {
             preferencesObject?.let { restorePreferences(context, it) }
         }
-        return RestoreResult(tables.size, parsedRows)
+        return RestoreResult(expectedTables.size, parsedRows)
+    }
+
+    private fun backfillSplitsAndPaymentsAfterRestore(sqlite: androidx.sqlite.db.SupportSQLiteDatabase) {
+        sqlite.query("SELECT id, splitsJson, paymentsJson FROM entry WHERE splitsJson != '' OR paymentsJson != ''").use { cursor ->
+            while (cursor.moveToNext()) {
+                val entryId = cursor.getString(0)
+                val splitsJson = cursor.getString(1).orEmpty()
+                val paymentsJson = cursor.getString(2).orEmpty()
+                EntryMeta.splits(splitsJson).forEachIndexed { index, split ->
+                    sqlite.execSQL(
+                        "INSERT INTO entry_split(id, entryId, categoryId, amountMinor, sortOrder) VALUES(?, ?, ?, ?, ?)",
+                        arrayOf<Any?>("$entryId:s:$index", entryId, split.categoryId, split.amountMinor, index),
+                    )
+                }
+                EntryMeta.payments(paymentsJson).forEachIndexed { index, payment ->
+                    sqlite.execSQL(
+                        "INSERT INTO entry_payment(id, entryId, accountId, amountMinor, sortOrder) VALUES(?, ?, ?, ?, ?)",
+                        arrayOf<Any?>("$entryId:p:$index", entryId, payment.accountId, payment.amountMinor, index),
+                    )
+                }
+            }
+        }
     }
 
     fun exportBytes(db: MochiDatabase, now: Long = System.currentTimeMillis()): ByteArray =
@@ -339,12 +378,13 @@ object MochiBackup {
             .digest(value.toByteArray(StandardCharsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    internal fun encryptedLedgerCount(root: JSONObject, passphrase: CharArray): Int? {
-        val payload = decryptTables(root, passphrase)
+    fun encryptedLedgerCount(root: JSONObject, passphrase: CharArray): Int? {
+        val schema = root.optInt("schema", SCHEMA)
+        val payload = decryptTables(root, passphrase, aadForSchema(schema))
         return (payload.optJSONObject("tables") ?: payload).optJSONArray("ledger")?.length()
     }
 
-    private fun decryptTables(root: JSONObject, passphrase: CharArray?): JSONObject {
+    private fun decryptTables(root: JSONObject, passphrase: CharArray?, aad: String): JSONObject {
         val pwd = passphrase ?: error("这是加密备份，请输入密码")
         require(pwd.isNotEmpty()) { "这是加密备份，请输入密码" }
         val kdf = root.optJSONObject("kdf") ?: error("备份缺少密钥信息")
@@ -363,7 +403,7 @@ object MochiBackup {
         val key = deriveKey(pwd, salt, iterations)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-        cipher.updateAAD(AAD.toByteArray(StandardCharsets.UTF_8))
+        cipher.updateAAD(aad.toByteArray(StandardCharsets.UTF_8))
         val bytes = runCatching { cipher.doFinal(payload) }
             .getOrElse { error("密码错误或备份文件已损坏") }
         require(bytes.size <= MAX_BACKUP_BYTES) { "备份解密后超过 32 MiB，拒绝恢复" }

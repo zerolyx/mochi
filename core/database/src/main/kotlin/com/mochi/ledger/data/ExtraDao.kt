@@ -22,9 +22,12 @@ interface EntryExtraDao {
         AND (:type = 'all' OR type = :type)
         AND (:categoryId IS NULL OR categoryId = :categoryId
             OR categoryId IN (SELECT id FROM category WHERE parentId = :categoryId)
-            OR EXISTS (SELECT 1 FROM category AS split_category
-                WHERE (split_category.id = :categoryId OR split_category.parentId = :categoryId)
-                AND instr(entry.splitsJson, '"categoryId":"' || split_category.id || '"') > 0))
+            OR EXISTS (
+                SELECT 1 FROM entry_split s
+                INNER JOIN category split_cat ON split_cat.id = s.categoryId
+                WHERE s.entryId = entry.id
+                AND (split_cat.id = :categoryId OR split_cat.parentId = :categoryId)
+            ))
         AND (:accountId IS NULL OR primaryAccountId = :accountId OR counterAccountId = :accountId)
         AND (:source IS NULL OR source = :source)
         AND (:minMinor IS NULL OR amountMinor >= :minMinor)
@@ -36,7 +39,7 @@ interface EntryExtraDao {
                 LEFT JOIN category AS parent_category ON parent_category.id = matched_category.parentId
                 WHERE (matched_category.name LIKE '%' || :query || '%' OR parent_category.name LIKE '%' || :query || '%')
                 AND (entry.categoryId = matched_category.id
-                    OR instr(entry.splitsJson, '"categoryId":"' || matched_category.id || '"') > 0))
+                    OR EXISTS (SELECT 1 FROM entry_split s WHERE s.entryId = entry.id AND s.categoryId = matched_category.id)))
             OR primaryAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR counterAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR printf('%.2f', amountMinor / 100.0) LIKE '%' || REPLACE(:query, ',', '') || '%')
@@ -68,9 +71,12 @@ interface EntryExtraDao {
         AND (:type = 'all' OR type = :type)
         AND (:categoryId IS NULL OR categoryId = :categoryId
             OR categoryId IN (SELECT id FROM category WHERE parentId = :categoryId)
-            OR EXISTS (SELECT 1 FROM category AS split_category
-                WHERE (split_category.id = :categoryId OR split_category.parentId = :categoryId)
-                AND instr(entry.splitsJson, '"categoryId":"' || split_category.id || '"') > 0))
+            OR EXISTS (
+                SELECT 1 FROM entry_split s
+                INNER JOIN category split_cat ON split_cat.id = s.categoryId
+                WHERE s.entryId = entry.id
+                AND (split_cat.id = :categoryId OR split_cat.parentId = :categoryId)
+            ))
         AND (:accountId IS NULL OR primaryAccountId = :accountId OR counterAccountId = :accountId)
         AND (:source IS NULL OR source = :source)
         AND (:minMinor IS NULL OR amountMinor >= :minMinor)
@@ -82,7 +88,7 @@ interface EntryExtraDao {
                 LEFT JOIN category AS parent_category ON parent_category.id = matched_category.parentId
                 WHERE (matched_category.name LIKE '%' || :query || '%' OR parent_category.name LIKE '%' || :query || '%')
                 AND (entry.categoryId = matched_category.id
-                    OR instr(entry.splitsJson, '"categoryId":"' || matched_category.id || '"') > 0))
+                    OR EXISTS (SELECT 1 FROM entry_split s WHERE s.entryId = entry.id AND s.categoryId = matched_category.id)))
             OR primaryAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR counterAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR printf('%.2f', amountMinor / 100.0) LIKE '%' || REPLACE(:query, ',', '') || '%')

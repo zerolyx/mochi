@@ -46,3 +46,8 @@ data class LoanWithPaid(
     @Embedded val loan: LoanEntity,
     val paidMinor: Long,
 )
+
+data class AccountDeltaSum(
+    val accountId: String,
+    val totalMinor: Long,
+)

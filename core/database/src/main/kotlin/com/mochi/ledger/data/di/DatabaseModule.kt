@@ -6,7 +6,12 @@ import com.mochi.ledger.data.BudgetDao
 import com.mochi.ledger.data.CategoryDao
 import com.mochi.ledger.data.EntryDao
 import com.mochi.ledger.data.EntryExtraDao
+import com.mochi.ledger.data.EntryPaymentDao
+import com.mochi.ledger.data.EntrySplitDao
+import com.mochi.ledger.data.EntryTemplateDao
+import com.mochi.ledger.data.HiddenMemoryDao
 import com.mochi.ledger.data.ImportDao
+import com.mochi.ledger.data.ImportRuleDao
 import com.mochi.ledger.data.InstallmentDao
 import com.mochi.ledger.data.LedgerDao
 import com.mochi.ledger.data.LoanDao
@@ -45,4 +50,9 @@ object DatabaseModule {
     @Provides fun provideTrashDao(db: MochiDatabase): TrashDao = db.trashDao()
     @Provides fun provideOperationLogDao(db: MochiDatabase): OperationLogDao = db.operationLogDao()
     @Provides fun provideInstallmentDao(db: MochiDatabase): InstallmentDao = db.installmentDao()
+    @Provides fun provideEntrySplitDao(db: MochiDatabase): EntrySplitDao = db.entrySplitDao()
+    @Provides fun provideEntryPaymentDao(db: MochiDatabase): EntryPaymentDao = db.entryPaymentDao()
+    @Provides fun provideEntryTemplateDao(db: MochiDatabase): EntryTemplateDao = db.entryTemplateDao()
+    @Provides fun provideImportRuleDao(db: MochiDatabase): ImportRuleDao = db.importRuleDao()
+    @Provides fun provideHiddenMemoryDao(db: MochiDatabase): HiddenMemoryDao = db.hiddenMemoryDao()
 }

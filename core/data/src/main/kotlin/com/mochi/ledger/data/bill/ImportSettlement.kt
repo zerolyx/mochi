@@ -9,14 +9,14 @@ private val unsettledStatuses = listOf(
     "未支付", "未付款", "未领取", "已取消", "已撤销", "已关闭", "交易关闭",
 )
 
-internal fun isImportPlatformUnsettled(status: String): Boolean = unsettledStatuses.any { it in status }
+fun isImportPlatformUnsettled(status: String): Boolean = unsettledStatuses.any { it in status }
 
-internal fun isClosedImportExpense(row: ImportRowEntity): Boolean =
+fun isClosedImportExpense(row: ImportRowEntity): Boolean =
     row.normalizedType == EntryType.EXPENSE &&
         row.rawDirection.contains("支出") &&
         row.platformStatus.contains("交易关闭")
 
-internal const val CLOSED_IMPORT_REQUIRES_REFUND = "交易已关闭，需要一笔可同时入账的关联退款"
+const val CLOSED_IMPORT_REQUIRES_REFUND = "交易已关闭，需要一笔可同时入账的关联退款"
 
 private fun hasMatchingRefundInBatch(
     row: ImportRowEntity,
@@ -37,16 +37,16 @@ private fun hasMatchingRefundInBatch(
     }
 }
 
-internal fun isProxyPaidRow(row: ImportRowEntity): Boolean =
+fun isProxyPaidRow(row: ImportRowEntity): Boolean =
     row.rawDirection.contains("不计") && row.accountName.contains("他人代付")
 
-internal fun importSettlementIssue(status: String, occurredAt: Long?, now: Long): String? = when {
+fun importSettlementIssue(status: String, occurredAt: Long?, now: Long): String? = when {
     isImportPlatformUnsettled(status) -> "平台交易尚未完成，请在状态更新后重新导入"
     occurredAt != null && occurredAt > now -> "交易时间在当前之后，请核对日期"
     else -> null
 }
 
-internal fun importRowSettlementIssue(
+fun importRowSettlementIssue(
     row: ImportRowEntity,
     allRows: List<ImportRowEntity>,
     now: Long,
@@ -63,7 +63,7 @@ internal fun importRowSettlementIssue(
     else -> importSettlementIssue(row.platformStatus, row.occurredAt, now)
 }
 
-internal fun needsImportFollowUp(
+fun needsImportFollowUp(
     row: ImportRowEntity,
     allRows: List<ImportRowEntity>,
     now: Long = System.currentTimeMillis(),

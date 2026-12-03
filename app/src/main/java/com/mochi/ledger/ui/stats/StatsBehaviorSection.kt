@@ -274,12 +274,13 @@ private fun TicketDistributionCard(
                             .background(tones.soft),
                     ) {
                         if (bucket.amountShare > 0f) {
+                            val minMinor = bucket.minMinor
                             Box(
                                 Modifier
                                     .fillMaxWidth(bucket.amountShare.coerceIn(0.03f, 1f))
                                     .height(6.dp)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(if (bucket.minMinor != null && bucket.minMinor >= 50_000L) tones.coral else tones.pine),
+                                    .background(if (minMinor != null && minMinor >= 50_000L) tones.coral else tones.pine),
                             )
                         }
                     }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.SharedPreferencesMigration
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -43,6 +44,7 @@ class MochiPreferencesDataSource @Inject constructor(
 
     val externalBackupTree: Flow<String?> = dataStore.data.map { it[KEY_EXTERNAL_BACKUP_TREE] }
     val externalBackupStatus: Flow<String?> = dataStore.data.map { it[KEY_EXTERNAL_BACKUP_STATUS] }
+    val legacyPrefsMigrated: Flow<Boolean> = dataStore.data.map { it[KEY_LEGACY_PREFS_MIGRATED] ?: false }
 
     suspend fun setExternalBackupTree(uri: String) {
         dataStore.edit { it[KEY_EXTERNAL_BACKUP_TREE] = uri }
@@ -59,8 +61,13 @@ class MochiPreferencesDataSource @Inject constructor(
         }
     }
 
+    suspend fun markLegacyPrefsMigrated() {
+        dataStore.edit { it[KEY_LEGACY_PREFS_MIGRATED] = true }
+    }
+
     companion object {
         private val KEY_EXTERNAL_BACKUP_TREE = stringPreferencesKey("external_backup_tree")
         private val KEY_EXTERNAL_BACKUP_STATUS = stringPreferencesKey("external_backup_status")
+        private val KEY_LEGACY_PREFS_MIGRATED = booleanPreferencesKey("legacy_prefs_migrated")
     }
 }

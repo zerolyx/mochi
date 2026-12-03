@@ -44,7 +44,7 @@ object BillCategoryClassifier {
         "快捷支付-", "网上支付-", "美团支付-", "POS消费-", "特约商户-", "消费-",
     )
 
-    internal fun stripPaymentPrefixes(merchant: String): String {
+    fun stripPaymentPrefixes(merchant: String): String {
         var result = merchant.trim()
         while (true) {
             val matched = paymentChannelPrefixes.firstOrNull { result.startsWith(it, ignoreCase = true) } ?: break

@@ -1,5 +1,6 @@
 package com.mochi.ledger.data
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -226,6 +227,39 @@ interface AccountDao {
 
     @Query("SELECT COALESCE(SUM(deltaMinor), 0) FROM account_movement WHERE accountId = :accountId AND kind = 'adjustment'")
     suspend fun adjustmentSum(accountId: String): Long
+
+    @Query(
+        """
+        SELECT m.accountId AS accountId, COALESCE(SUM(m.deltaMinor), 0) AS totalMinor
+        FROM account_movement m
+        INNER JOIN account a ON a.id = m.accountId
+        WHERE m.accountId IN (:accountIds)
+        AND m.occurredAt >= a.openingDate
+        AND m.occurredAt < :beforeMillis
+        GROUP BY m.accountId
+        """,
+    )
+    suspend fun movementSumsBefore(accountIds: List<String>, beforeMillis: Long): List<AccountDeltaSum>
+
+    @Query(
+        """
+        SELECT m.*
+        FROM account_movement m
+        INNER JOIN account a ON a.id = m.accountId
+        WHERE m.accountId IN (:accountIds)
+        AND m.occurredAt >= MAX(:start, a.openingDate)
+        AND m.occurredAt < :end
+        ORDER BY m.occurredAt
+        """,
+    )
+    suspend fun movementsForAccountsBetween(
+        accountIds: List<String>,
+        start: Long,
+        end: Long,
+    ): List<AccountMovementEntity>
+
+    @Query("UPDATE account SET creditLimitMinor = :limitMinor WHERE id = :id")
+    suspend fun updateCreditLimit(id: String, limitMinor: Long)
 }
 
 @Dao
@@ -307,6 +341,15 @@ interface EntryDao {
     fun observePage(ledgerIds: List<String>, start: Long, end: Long, limit: Int, offset: Int): Flow<List<EntryEntity>>
 
     @Query(
+        "SELECT * FROM entry WHERE ledgerId IN (:ledgerIds) " +
+            "AND occurredAt >= :start AND occurredAt < :end ORDER BY occurredAt DESC, id DESC",
+    )
+    fun pagingSourceBetween(ledgerIds: List<String>, start: Long, end: Long): PagingSource<Int, EntryEntity>
+
+    @Query("SELECT e.id FROM entry e JOIN entry_fts f ON e.rowid = f.rowid WHERE entry_fts MATCH :ftsQuery")
+    suspend fun searchFtsIds(ftsQuery: String): List<String>
+
+    @Query(
         """
         SELECT * FROM entry WHERE ledgerId IN (:ledgerIds)
         AND occurredAt >= :start AND occurredAt < :end
@@ -315,9 +358,12 @@ interface EntryDao {
             OR type = :type)
         AND (:categoryId IS NULL OR categoryId = :categoryId
             OR categoryId IN (SELECT id FROM category WHERE parentId = :categoryId)
-            OR EXISTS (SELECT 1 FROM category AS split_category
-                WHERE (split_category.id = :categoryId OR split_category.parentId = :categoryId)
-                AND instr(entry.splitsJson, '"categoryId":"' || split_category.id || '"') > 0))
+            OR EXISTS (
+                SELECT 1 FROM entry_split s
+                INNER JOIN category split_cat ON split_cat.id = s.categoryId
+                WHERE s.entryId = entry.id
+                AND (split_cat.id = :categoryId OR split_cat.parentId = :categoryId)
+            ))
         AND (:accountId IS NULL OR primaryAccountId = :accountId OR counterAccountId = :accountId)
         AND (:source IS NULL OR source = :source)
         AND (:minMinor IS NULL OR amountMinor >= :minMinor)
@@ -329,7 +375,7 @@ interface EntryDao {
                 LEFT JOIN category AS parent_category ON parent_category.id = matched_category.parentId
                 WHERE (matched_category.name LIKE '%' || :query || '%' OR parent_category.name LIKE '%' || :query || '%')
                 AND (entry.categoryId = matched_category.id
-                    OR instr(entry.splitsJson, '"categoryId":"' || matched_category.id || '"') > 0))
+                    OR EXISTS (SELECT 1 FROM entry_split s WHERE s.entryId = entry.id AND s.categoryId = matched_category.id)))
             OR primaryAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR counterAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR printf('%.2f', amountMinor / 100.0) LIKE '%' || REPLACE(:query, ',', '') || '%')
@@ -356,9 +402,12 @@ interface EntryDao {
         AND (:type = 'all' OR type = :type)
         AND (:categoryId IS NULL OR categoryId = :categoryId
             OR categoryId IN (SELECT id FROM category WHERE parentId = :categoryId)
-            OR EXISTS (SELECT 1 FROM category AS split_category
-                WHERE (split_category.id = :categoryId OR split_category.parentId = :categoryId)
-                AND instr(entry.splitsJson, '"categoryId":"' || split_category.id || '"') > 0))
+            OR EXISTS (
+                SELECT 1 FROM entry_split s
+                INNER JOIN category split_cat ON split_cat.id = s.categoryId
+                WHERE s.entryId = entry.id
+                AND (split_cat.id = :categoryId OR split_cat.parentId = :categoryId)
+            ))
         AND (:accountId IS NULL OR primaryAccountId = :accountId OR counterAccountId = :accountId)
         AND (:source IS NULL OR source = :source)
         AND (:minMinor IS NULL OR amountMinor >= :minMinor)
@@ -371,7 +420,7 @@ interface EntryDao {
                 LEFT JOIN category AS parent_category ON parent_category.id = matched_category.parentId
                 WHERE (matched_category.name LIKE '%' || :query || '%' OR parent_category.name LIKE '%' || :query || '%')
                 AND (entry.categoryId = matched_category.id
-                    OR instr(entry.splitsJson, '"categoryId":"' || matched_category.id || '"') > 0))
+                    OR EXISTS (SELECT 1 FROM entry_split s WHERE s.entryId = entry.id AND s.categoryId = matched_category.id)))
             OR primaryAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR counterAccountId IN (SELECT id FROM account WHERE name LIKE '%' || :query || '%')
             OR printf('%.2f', amountMinor / 100.0) LIKE '%' || REPLACE(:query, ',', '') || '%')
@@ -397,7 +446,7 @@ interface EntryDao {
     @Query("SELECT * FROM entry WHERE linkedEntryId = :entryId ORDER BY occurredAt DESC")
     suspend fun linkedTo(entryId: String): List<EntryEntity>
 
-    @Query("SELECT * FROM entry WHERE splitsJson LIKE '%' || :categoryId || '%'")
+    @Query("SELECT * FROM entry WHERE id IN (SELECT entryId FROM entry_split WHERE categoryId = :categoryId)")
     suspend fun withSplitCategory(categoryId: String): List<EntryEntity>
 
     @Query("SELECT * FROM entry WHERE id IN (:ids)")

@@ -128,6 +128,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:datastore"))
     implementation(project(":core:database"))
+    implementation(project(":core:data"))
     implementation(project(":core:ui"))
 
     val composeBom = platform(libs.androidx.compose.bom)

@@ -1,0 +1,79 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:BillCategoryClassifier.kt$BillCategoryClassifier$cleanMerchant.endsWith("大学") || cleanMerchant.endsWith("学院") || mLower.contains("校园卡") || mLower.contains("一卡通")</ID>
+    <ID>ComplexCondition:BillCategoryClassifier.kt$BillCategoryClassifier$mLower == "美团" || mLower == "美团平台商户" || mLower == "饿了么" || mLower.startsWith("抖音生活服务")</ID>
+    <ID>ComplexCondition:BillCategoryClassifier.kt$BillCategoryClassifier$rawType == "群收款" || (rawType == "转账" &amp;&amp; mLower.isNotBlank() &amp;&amp; mLower != "未填写商户" &amp;&amp; !itemOrNote.contains("工资"))</ID>
+    <ID>ComplexCondition:BillParser.kt$BillParser$dateOnly.isNotBlank() &amp;&amp; clockOnly.isNotBlank() &amp;&amp; !clockOnly.contains("-") &amp;&amp; !clockOnly.contains("/")</ID>
+    <ID>ComplexCondition:BillParser.kt$BillParser$first.contains("合计") || first.contains("总计") || first.contains("共 ") || first.contains("共记")</ID>
+    <ID>ComplexCondition:BillParser.kt$BillParser$transferPhrase.contains("钱包转到") || transferPhrase.contains("转到零钱") || transferPhrase.contains("转入零钱") || transferPhrase.contains("转出到") || transferPhrase.contains("余额转入")</ID>
+    <ID>ComplexCondition:BillParser.kt$BillParser$typeRaw.contains("提现") || typeRaw.contains("充值") || typeRaw.contains("零钱通") || typeRaw.contains("余额宝") || listOf("跨行转账", "本行转账", "卡内互转", "朝朝宝", "余利宝", "活期宝", "银证转账", "理财申购", "理财赎回", "基金申购", "基金赎回").any { contextText.contains(it) }</ID>
+    <ID>ComplexCondition:BillParser.kt$BillParser$typeRaw.contains("退款") || (refundIncoming &amp;&amp; (typeRaw.contains("退货") || typeRaw.contains("冲正") || typeRaw.contains("撤单")))</ID>
+    <ID>ComplexCondition:FinancialAnalytics.kt$FinancialAnalytics$isOngoing &amp;&amp; remainingDays &gt; 0 &amp;&amp; data.budget != null &amp;&amp; !data.budget.over</ID>
+    <ID>ComplexCondition:ImportPlanner.kt$ImportPlanner$!duplicate &amp;&amp; settlementIssue == null &amp;&amp; validAmount &amp;&amp; validTime &amp;&amp; knownType</ID>
+    <ID>ComplexCondition:ImportPlanner.kt$ImportPlanner$channel == "余额" || channel == "账户余额" || (sourcePlatform == "alipay" &amp;&amp; (channel.isBlank() || channel == "红包"))</ID>
+    <ID>ComplexCondition:RecurringSchedule.kt$RecurringSchedule$!due.isBefore(today) &amp;&amp; !due.isBefore(start) &amp;&amp; (end == null || !due.isAfter(end))</ID>
+    <ID>ComplexCondition:RecurringSchedule.kt$RecurringSchedule$due != null &amp;&amp; !due.isBefore(start) &amp;&amp; (end == null || !due.isAfter(end))</ID>
+    <ID>ComplexCondition:TableReader.kt$TableReader$bytes.size &gt;= 3 &amp;&amp; bytes[0] == 0xEF.toByte() &amp;&amp; bytes[1] == 0xBB.toByte() &amp;&amp; bytes[2] == 0xBF.toByte()</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt$AccountingRules$fun accountShareForEntry( entry: EntryEntity, accountId: String, accountType: String, ): AccountEntryShare?</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt$AccountingRules$fun movements( draft: NewEntry, primary: AccountEntity?, counter: AccountEntity?, affectsAssets: Boolean, ): List&lt;MovementPlan&gt;</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt$AccountingRules$fun validate(draft: NewEntry, primary: AccountEntity?, counter: AccountEntity?)</ID>
+    <ID>CyclomaticComplexMethod:BillCategoryClassifier.kt$BillCategoryClassifier$fun classify( merchant: String, item: String, noteRaw: String, rawType: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, zone: ZoneId, categories: List&lt;CategoryEntity&gt;, historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), rawCategory: String = "", rawSubCategory: String = "", explicitLedgerCategory: Boolean = false, ): CategoryEntity?</ID>
+    <ID>CyclomaticComplexMethod:BillCategoryClassifier.kt$BillCategoryClassifier$private fun classifyFromPlatformCategory( rawCategory: String, fullLower: String, resolve: (String, String?, String?) -&gt; CategoryEntity?, mealSlot: () -&gt; CategoryEntity?, ): CategoryEntity?</ID>
+    <ID>CyclomaticComplexMethod:BillCategoryClassifier.kt$BillCategoryClassifier$private fun classifyIncome( mLower: String, itemOrNote: String, fullLower: String, rawType: String, rawCategory: String, amountMinor: Long?, pool: List&lt;CategoryEntity&gt;, resolve: (String, String?, String?) -&gt; CategoryEntity?, ): CategoryEntity?</ID>
+    <ID>CyclomaticComplexMethod:BillCategoryClassifier.kt$BillCategoryClassifier$private fun classifyLocalPlatformItem( iLower: String, resolve: (String, String?, String?) -&gt; CategoryEntity?, mealSlot: () -&gt; CategoryEntity?, ): CategoryEntity?</ID>
+    <ID>CyclomaticComplexMethod:BillParser.kt$BillParser$fun detectPlatform(fileName: String, header: List&lt;String&gt;): String</ID>
+    <ID>CyclomaticComplexMethod:BillParser.kt$BillParser$fun parse( table: RawTable, categories: List&lt;CategoryEntity&gt;, fileHash: String, zone: ZoneId = ZoneId.systemDefault(), historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), ): ParsedBillFile</ID>
+    <ID>CyclomaticComplexMethod:BillParser.kt$BillParser$private fun classifyType( direction: String, typeRaw: String, status: String, amountRaw: String, amountMinor: Long?, merchant: String = "", item: String = "", note: String = "", ownerNickname: String? = null, ): String</ID>
+    <ID>CyclomaticComplexMethod:EntryMemoryMatcher.kt$EntryMemoryMatcher$fun match( query: String, entryType: String, history: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountEntity&gt;, ): EntryMemoryResult</ID>
+    <ID>CyclomaticComplexMethod:FinancialAnalytics.kt$FinancialAnalytics$fun buildFinancialInsights( health: FinancialHealthMetrics, structure: ExpenseStructureMetrics, variances: List&lt;CategoryVariance&gt;, weekdayWeekend: WeekdayWeekendStats, channel: ChannelAttribution, baseInsights: List&lt;Insight&gt;, expenseCount: Int = Int.MAX_VALUE, ): List&lt;Insight&gt;</ID>
+    <ID>CyclomaticComplexMethod:FinancialAnalytics.kt$FinancialAnalytics$fun computeHealth( data: StatsResult, rangeType: StatsRangeType, previousBuckets: List&lt;TrendBucket&gt; = emptyList(), today: LocalDate = LocalDate.now(), ): FinancialHealthMetrics</ID>
+    <ID>CyclomaticComplexMethod:FinancialAnalytics.kt$FinancialAnalytics$fun computeIncomeComposition( entries: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, ): IncomeComposition</ID>
+    <ID>CyclomaticComplexMethod:FinancialAnalytics.kt$FinancialAnalytics$fun detectPotentialAaOffsets( entries: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, @Suppress("UNUSED_PARAMETER") zone: ZoneId = ZoneId.systemDefault(), ): AaOffsetSummary</ID>
+    <ID>CyclomaticComplexMethod:FinancialAnalytics.kt$FinancialAnalytics$fun detectRecurringPatterns( entries: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, zone: ZoneId = ZoneId.systemDefault(), ): List&lt;RecurringPattern&gt;</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$fun build( parsed: ParsedBillFile, fileName: String, fileHash: String, ledgerId: String, existingKeys: Set&lt;String&gt;, now: Long = System.currentTimeMillis(), accounts: List&lt;AccountEntity&gt; = emptyList(), existingManualEntries: List&lt;EntryEntity&gt; = emptyList(), ): ImportPlan</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$fun detectUnmatchedChannels( rows: List&lt;ImportRowEntity&gt;, activeAccounts: List&lt;AccountEntity&gt;, ): List&lt;UnmatchedChannelSuggestion&gt;</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$fun findManualDuplicateCandidate( row: ParsedBillRow, existingManualEntries: List&lt;EntryEntity&gt;, ): EntryEntity?</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$fun matchAccountId( channelText: String, activeAccounts: List&lt;AccountEntity&gt;, sourcePlatform: String = "", ): String?</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$fun resolveRowAccounts( type: String, rawType: String, channelText: String, merchant: String, activeAccounts: List&lt;AccountEntity&gt;, counterChannelText: String = "", note: String = "", sourcePlatform: String = "", ): Pair&lt;String?, String?&gt;</ID>
+    <ID>CyclomaticComplexMethod:ImportPlanner.kt$ImportPlanner$private fun linkRefunds( rows: List&lt;ImportRowEntity&gt;, rawTypeById: Map&lt;String, String&gt;, merchantOrderById: Map&lt;String, String&gt; = emptyMap(), ): List&lt;ImportRowEntity&gt;</ID>
+    <ID>CyclomaticComplexMethod:LegacyBackupImporter.kt$LegacyBackupImporter$suspend fun import( db: MochiDatabase, json: String, passphrase: CharArray? = null, now: Long = System.currentTimeMillis(), ): LegacyImportReport</ID>
+    <ID>CyclomaticComplexMethod:MochiBackup.kt$MochiBackup$fun export( db: MochiDatabase, now: Long = System.currentTimeMillis(), passphrase: CharArray? = null, context: Context? = null, ): BackupPayload</ID>
+    <ID>CyclomaticComplexMethod:MochiBackup.kt$MochiBackup$suspend fun restore( db: MochiDatabase, json: String, passphrase: CharArray? = null, context: Context? = null, ): RestoreResult</ID>
+    <ID>CyclomaticComplexMethod:QuickEntryParser.kt$QuickEntryParser$fun parse( raw: String, accounts: List&lt;AccountEntity&gt;, categories: List&lt;CategoryEntity&gt;, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), ): QuickDraft</ID>
+    <ID>CyclomaticComplexMethod:QuickEntryParser.kt$QuickEntryParser$private fun matchCategory( text: String, categories: List&lt;CategoryEntity&gt;, type: String, period: String?, sharedSuggestion: CategoryEntity?, ): CategoryEntity?</ID>
+    <ID>CyclomaticComplexMethod:RecurringSchedule.kt$RecurringSchedule$fun dueDate(rule: RecurringRuleEntity, key: String): LocalDate?</ID>
+    <ID>CyclomaticComplexMethod:RecurringSchedule.kt$RecurringSchedule$fun nextDueDate(rule: RecurringRuleEntity, today: LocalDate = LocalDate.now()): LocalDate?</ID>
+    <ID>CyclomaticComplexMethod:StatsEngine.kt$StatsEngine$private fun buildBuckets( window: StatsWindow, granularity: Granularity, entries: List&lt;EntryEntity&gt;, refunds: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, zone: ZoneId, weekStartMonday: Boolean = true, monthStartDay: Int = 1, ): List&lt;TrendBucket&gt;</ID>
+    <ID>CyclomaticComplexMethod:StatsEngine.kt$StatsEngine$private fun buildCalendar( window: StatsWindow, entries: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, zone: ZoneId, ): List&lt;CalendarDay&gt;</ID>
+    <ID>CyclomaticComplexMethod:StatsEngine.kt$StatsEngine$private fun buildCategories( entries: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, categories: Map&lt;String, CategoryEntity&gt;, incomeMode: Boolean, ): List&lt;CategorySlice&gt;</ID>
+    <ID>CyclomaticComplexMethod:TableReader.kt$TableReader$fun parseCsv(text: String): List&lt;List&lt;String&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:TableReader.kt$TableReader$private fun parseSheet(xml: ByteArray, shared: List&lt;String&gt;): List&lt;List&lt;String&gt;&gt;</ID>
+    <ID>LargeClass:FinancialAnalytics.kt$FinancialAnalytics</ID>
+    <ID>LargeClass:ImportPlanner.kt$ImportPlanner</ID>
+    <ID>LargeClass:StatsEngine.kt$StatsEngine</ID>
+    <ID>LongMethod:BillCategoryClassifier.kt$BillCategoryClassifier$fun classify( merchant: String, item: String, noteRaw: String, rawType: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, zone: ZoneId, categories: List&lt;CategoryEntity&gt;, historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), rawCategory: String = "", rawSubCategory: String = "", explicitLedgerCategory: Boolean = false, ): CategoryEntity?</ID>
+    <ID>LongMethod:BillParser.kt$BillParser$fun parse( table: RawTable, categories: List&lt;CategoryEntity&gt;, fileHash: String, zone: ZoneId = ZoneId.systemDefault(), historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), ): ParsedBillFile</ID>
+    <ID>LongMethod:LegacyBackupImporter.kt$LegacyBackupImporter$suspend fun import( db: MochiDatabase, json: String, passphrase: CharArray? = null, now: Long = System.currentTimeMillis(), ): LegacyImportReport</ID>
+    <ID>LongParameterList:BillCategoryClassifier.kt$BillCategoryClassifier$( merchant: String, item: String, noteRaw: String, rawType: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, zone: ZoneId, categories: List&lt;CategoryEntity&gt;, historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), rawCategory: String = "", rawSubCategory: String = "", explicitLedgerCategory: Boolean = false, )</ID>
+    <ID>LongParameterList:BillParser.kt$BillParser$( index: Int, row: List&lt;String&gt;, direction: String, amountRaw: String, txId: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, merchant: String, item: String, noteRaw: String, categoryId: String?, suggested: String, accountName: String, externalKey: String?, message: String, rawStatus: String = "", duplicateInFile: Boolean = false, rawType: String = "", rawMerchantOrderId: String = "", feeMinor: Long = 0L, rawCategory: String = "", rawSubCategory: String = "", counterAccountName: String = "", )</ID>
+    <ID>LoopWithTooManyJumpStatements:BillParser.kt$BillParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CategoryLanguageMatcher.kt$CategoryLanguageMatcher$for</ID>
+    <ID>LoopWithTooManyJumpStatements:EntryMemoryMatcher.kt$EntryMemoryMatcher$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FinancialAnalytics.kt$FinancialAnalytics$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ImportPlanner.kt$ImportPlanner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ImportPlanner.kt$ImportPlanner$while</ID>
+    <ID>MaxLineLength:BillCategoryClassifier.kt$BillCategoryClassifier$if</ID>
+    <ID>MaxLineLength:BillParser.kt$BillParser$(column(header, categoryKeys) != null &amp;&amp; (column(header, paymentKeys) != null || column(header, directionKeys) != null))</ID>
+    <ID>MaxLineLength:BillParser.kt$BillParser$private val bankFileHints = listOf("银行", "bank", "工行", "工商", "招行", "招商", "建行", "建设", "农行", "农业", "中行", "交行", "交通", "中信", "平安", "信用卡", "储蓄卡")</ID>
+    <ID>MaxLineLength:ImportPlanner.kt$ImportPlanner$"${it.expense.normalizedAmountMinor}|${normalizeRefundMerchant(it.expense.merchant)}|${rawTypeById[it.expense.id].orEmpty()}"</ID>
+    <ID>MaxLineLength:StatsEngine.kt$StatsEngine$Granularity.DAY -&gt; if (spansYears) "${start.year}/${start.monthValue}/${start.dayOfMonth}" else "${start.monthValue}/${start.dayOfMonth}"</ID>
+    <ID>NestedBlockDepth:FinancialAnalytics.kt$FinancialAnalytics$fun detectPotentialAaOffsets( entries: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, @Suppress("UNUSED_PARAMETER") zone: ZoneId = ZoneId.systemDefault(), ): AaOffsetSummary</ID>
+    <ID>NestedBlockDepth:ImportPlanner.kt$ImportPlanner$private fun linkRefunds( rows: List&lt;ImportRowEntity&gt;, rawTypeById: Map&lt;String, String&gt;, merchantOrderById: Map&lt;String, String&gt; = emptyMap(), ): List&lt;ImportRowEntity&gt;</ID>
+    <ID>NestedBlockDepth:MochiBackup.kt$MochiBackup$fun export( db: MochiDatabase, now: Long = System.currentTimeMillis(), passphrase: CharArray? = null, context: Context? = null, ): BackupPayload</ID>
+    <ID>NestedBlockDepth:RecurringSchedule.kt$RecurringSchedule$fun nextDueDate(rule: RecurringRuleEntity, today: LocalDate = LocalDate.now()): LocalDate?</ID>
+    <ID>NestedBlockDepth:TableReader.kt$TableReader$private fun parseSheet(xml: ByteArray, shared: List&lt;String&gt;): List&lt;List&lt;String&gt;&gt;</ID>
+    <ID>UnusedParameter:StatsEngine.kt$StatsEngine$categories: List&lt;CategoryEntity&gt;</ID>
+  </CurrentIssues>
+</SmellBaseline>

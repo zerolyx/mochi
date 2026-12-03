@@ -93,7 +93,7 @@ class LocalBackupEncryptionTest {
         assertEquals(2, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
 
         val result = MochiBackup.restore(db, payload.json, passphrase = key2, context = context)
-        assertEquals(24, result.tableCount)
+        assertEquals(29, result.tableCount)
         assertEquals(1, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
         val prefs = context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
         assertEquals(3, prefs.getInt("app_lock_failed_attempts", 0))

@@ -6,7 +6,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 /** Shared high-specificity phrases for the quick-entry and file-import suggestions. */
-internal object CategoryLanguageMatcher {
+object CategoryLanguageMatcher {
     private data class Phrase(val normalized: String, val boundary: Regex?) {
         fun occursIn(text: String): Boolean = boundary?.containsMatchIn(text) ?: text.contains(normalized)
     }

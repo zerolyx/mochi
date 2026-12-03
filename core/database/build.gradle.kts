@@ -15,6 +15,8 @@ dependencies {
     implementation(project(":core:domain"))
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)
+    api(libs.androidx.room.paging)
+    api(libs.androidx.paging.runtime)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

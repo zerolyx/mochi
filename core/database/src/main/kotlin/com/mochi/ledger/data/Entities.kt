@@ -134,6 +134,8 @@ data class AccountEntity(
     /** 信用卡账单日/还款日，1-28；0 表示未启用账期。 */
     @ColumnInfo(defaultValue = "0") val statementDay: Int = 0,
     @ColumnInfo(defaultValue = "0") val dueDay: Int = 0,
+    /** 可选信用额度（单位：分）；0 表示未设置。 */
+    @ColumnInfo(defaultValue = "0") val creditLimitMinor: Long = 0L,
 )
 
 @Entity(

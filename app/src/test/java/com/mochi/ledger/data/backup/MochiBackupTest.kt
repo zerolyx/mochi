@@ -65,13 +65,13 @@ class MochiBackupTest {
         addExpense(1800)
         val payload = MochiBackup.export(db, now)
         assertTrue(payload.rowCount > 0)
-        assertEquals(24, payload.tableCount)
+        assertEquals(29, payload.tableCount)
 
         addExpense(5000)
         assertEquals(2, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
 
         val result = MochiBackup.restore(db, payload.json)
-        assertEquals(24, result.tableCount)
+        assertEquals(29, result.tableCount)
         assertEquals(1, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
         assertEquals(1, repo.ledgersNow().size)
     }
@@ -162,7 +162,7 @@ class MochiBackupTest {
         context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).edit().clear().commit()
 
         val result = MochiBackup.restore(db, payload.json, "correct-horse".toCharArray(), context)
-        assertEquals(24, result.tableCount)
+        assertEquals(29, result.tableCount)
         val restoredTemplates = context.getSharedPreferences("mochi_entry_templates", Context.MODE_PRIVATE)
             .getString("templates", "").orEmpty()
         assertTrue(restoredTemplates.contains("食堂午餐"))
@@ -197,7 +197,75 @@ class MochiBackupTest {
         assertEquals(2, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
 
         val result = MochiBackup.restore(db, payload.json, "correct-horse".toCharArray())
-        assertEquals(24, result.tableCount)
+        assertEquals(29, result.tableCount)
         assertEquals(1, repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).size)
+    }
+
+    @Test
+    fun legacySchema1PlaintextAndEncryptedBackupsRestoreWithSplitAndFtsBackfill() = runBlocking {
+        val ledger = repo.ledgersNow().first()
+        val accounts = repo.accountsNow()
+        repo.addEntry(
+            NewEntry(
+                ledgerId = ledger.id,
+                type = EntryType.EXPENSE,
+                amountMinor = 3000L,
+                categoryId = "cat-food-lunch",
+                primaryAccountId = accounts.first().id,
+                occurredAt = now,
+                merchant = "BlueBottle Coffee",
+                splitsJson = """[{"categoryId":"cat-food-lunch","amountMinor":2000},{"categoryId":"cat-food-drink","amountMinor":1000}]""",
+                paymentsJson = "[{\"accountId\":\"${accounts[0].id}\",\"amountMinor\":1800}," +
+                    "{\"accountId\":\"${accounts[1].id}\",\"amountMinor\":1200}]",
+            ),
+        )
+        val v2Root = JSONObject(MochiBackup.export(db, now).json)
+        val v2Tables = v2Root.getJSONObject("tables")
+        val v1Tables = JSONObject()
+        val v2Only = setOf("entry_split", "entry_payment", "entry_template", "import_category_rule", "hidden_memory")
+        v2Tables.keys().forEach { key -> if (key !in v2Only) v1Tables.put(key, v2Tables.get(key)) }
+
+        val plaintextV1 = JSONObject()
+            .put("schema", 1)
+            .put("app", "mochi")
+            .put("exportedAt", now)
+            .put("encrypted", false)
+            .put("tables", v1Tables)
+            .toString()
+
+        val plainResult = MochiBackup.restore(db, plaintextV1)
+        assertEquals(24, plainResult.tableCount)
+        val entryId = repo.entriesForMonth(ledger.id, YearMonth.of(2026, 10)).single().id
+        assertEquals(2, db.entrySplitDao().forEntry(entryId).size)
+        assertEquals(2, db.entryPaymentDao().forEntry(entryId).size)
+        assertEquals(listOf(entryId), db.entryDao().searchFtsIds("BlueBottle"))
+
+        // Also test encrypted schema v1 payload with AAD="mochi-backup|schema=1"
+        val salt = ByteArray(16) { 0x11 }
+        val iv = ByteArray(12) { 0x22 }
+        val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(javax.crypto.spec.PBEKeySpec("v1-pass".toCharArray(), salt, 10_000, 256))
+            .let { javax.crypto.spec.SecretKeySpec(it.encoded, "AES") }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+        cipher.updateAAD("mochi-backup|schema=1".toByteArray(Charsets.UTF_8))
+        val innerPayload = JSONObject().put("tables", v1Tables).toString().toByteArray(Charsets.UTF_8)
+        val encV1 = JSONObject()
+            .put("schema", 1)
+            .put("app", "mochi")
+            .put("exportedAt", now)
+            .put("encrypted", true)
+            .put("kdf", JSONObject().put("algorithm", "PBKDF2WithHmacSHA256").put("iterations", 10_000)
+                .put("salt", java.util.Base64.getEncoder().encodeToString(salt)))
+            .put("cipher", JSONObject().put("algorithm", "AES/GCM/NoPadding")
+                .put("iv", java.util.Base64.getEncoder().encodeToString(iv)))
+            .put("payload", java.util.Base64.getEncoder().encodeToString(cipher.doFinal(innerPayload)))
+            .toString()
+
+        val encResult = MochiBackup.restore(db, encV1, "v1-pass".toCharArray())
+        assertEquals(24, encResult.tableCount)
+        assertEquals(2, db.entrySplitDao().forEntry(entryId).size)
+        assertEquals(2, db.entryPaymentDao().forEntry(entryId).size)
+        assertEquals(listOf(entryId), db.entryDao().searchFtsIds("BlueBottle"))
     }
 }

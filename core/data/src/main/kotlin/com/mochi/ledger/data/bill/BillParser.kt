@@ -321,7 +321,7 @@ object BillParser {
         return null
     }
 
-    internal fun fallbackBaseFingerprint(
+    fun fallbackBaseFingerprint(
         platform: String,
         occurredAt: Long,
         type: String,
@@ -329,7 +329,7 @@ object BillParser {
         merchant: String,
     ): String = "$platform:fp:$occurredAt:$type:$amountMinor:${merchant.trim().take(24)}"
 
-    internal fun fallbackExternalKey(
+    fun fallbackExternalKey(
         platform: String,
         occurredAt: Long,
         type: String,
@@ -338,7 +338,7 @@ object BillParser {
         occurrence: Int,
     ): String = "${fallbackBaseFingerprint(platform, occurredAt, type, amountMinor, merchant)}#$occurrence"
 
-    internal fun extractFeeMinor(noteRaw: String): Long {
+    fun extractFeeMinor(noteRaw: String): Long {
         if (noteRaw.isBlank()) return 0L
         val match = serviceFeeRegex.find(noteRaw) ?: return 0L
         return Money.parsePositiveMinor(match.groupValues[1]) ?: 0L

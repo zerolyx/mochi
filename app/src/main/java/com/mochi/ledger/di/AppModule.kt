@@ -1,7 +1,5 @@
 package com.mochi.ledger.di
 
-import com.mochi.ledger.data.MochiDatabaseHolder
-import com.mochi.ledger.data.MochiRepository
 import com.mochi.ledger.domain.CoroutineDispatchers
 import com.mochi.ledger.domain.MochiClock
 import com.mochi.ledger.domain.SystemMochiClock
@@ -27,7 +25,4 @@ object AppModule {
     @Provides
     @Singleton
     fun provideClock(): MochiClock = SystemMochiClock
-
-    @Provides
-    fun provideRepository(holder: MochiDatabaseHolder): MochiRepository = MochiRepository(holder.database)
 }

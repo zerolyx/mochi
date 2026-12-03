@@ -110,3 +110,124 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("ALTER TABLE loan_payment ADD COLUMN interestEntryId TEXT")
     }
 }
+
+/**
+ * schema 6 -> 7：
+ * - account 新增 creditLimitMinor；
+ * - 新增 entry_split / entry_payment（带 ON DELETE CASCADE 外键）并从 splitsJson / paymentsJson 全量回填；
+ * - 新增 entry_fts（FTS4 外部内容表 + 自动同步触发器 + 初始 rebuild）；
+ * - 新增 entry_template / import_category_rule / hidden_memory 持久化模板、导入规则与记账记忆。
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE account ADD COLUMN creditLimitMinor INTEGER NOT NULL DEFAULT 0")
+        createNormalizedEntryTables(db)
+        createPreferencesBackedTables(db)
+        createEntryFts(db)
+        backfillSplitsAndPayments(db)
+    }
+
+    private fun createNormalizedEntryTables(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `entry_split` (" +
+                "`id` TEXT NOT NULL, `entryId` TEXT NOT NULL, `categoryId` TEXT, " +
+                "`amountMinor` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                "FOREIGN KEY(`entryId`) REFERENCES `entry`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_split_entryId` ON `entry_split` (`entryId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_split_categoryId` ON `entry_split` (`categoryId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `entry_payment` (" +
+                "`id` TEXT NOT NULL, `entryId` TEXT NOT NULL, `accountId` TEXT NOT NULL, " +
+                "`amountMinor` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                "FOREIGN KEY(`entryId`) REFERENCES `entry`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_payment_entryId` ON `entry_payment` (`entryId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_payment_accountId` ON `entry_payment` (`accountId`)")
+    }
+
+    private fun createPreferencesBackedTables(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `entry_template` (" +
+                "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                "`amountMinor` INTEGER NOT NULL, `categoryId` TEXT, `accountId` TEXT, " +
+                "`counterAccountId` TEXT, `merchant` TEXT NOT NULL, `note` TEXT NOT NULL, " +
+                "`ledgerId` TEXT NOT NULL, `tagIdsJson` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_template_ledgerId` ON `entry_template` (`ledgerId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_entry_template_sortOrder` ON `entry_template` (`sortOrder`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `import_category_rule` (" +
+                "`id` TEXT NOT NULL, `entryType` TEXT NOT NULL, `merchantPattern` TEXT NOT NULL, " +
+                "`itemPattern` TEXT NOT NULL, `categoryId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_import_category_rule_entryType` " +
+                "ON `import_category_rule` (`entryType`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_import_category_rule_merchantPattern` " +
+                "ON `import_category_rule` (`merchantPattern`)",
+        )
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `hidden_memory` (" +
+                "`kind` TEXT NOT NULL, `value` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`kind`, `value`))",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_hidden_memory_kind` ON `hidden_memory` (`kind`)")
+    }
+
+    private fun createEntryFts(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS `entry_fts` USING FTS4(" +
+                "`merchant` TEXT NOT NULL, `note` TEXT NOT NULL, content=`entry`)",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_entry_fts_BEFORE_UPDATE " +
+                "BEFORE UPDATE ON `entry` BEGIN DELETE FROM `entry_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_entry_fts_BEFORE_DELETE " +
+                "BEFORE DELETE ON `entry` BEGIN DELETE FROM `entry_fts` WHERE `docid`=OLD.`rowid`; END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_entry_fts_AFTER_UPDATE " +
+                "AFTER UPDATE ON `entry` BEGIN INSERT INTO `entry_fts`(`docid`, `merchant`, `note`) " +
+                "VALUES (NEW.`rowid`, NEW.`merchant`, NEW.`note`); END",
+        )
+        db.execSQL(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_entry_fts_AFTER_INSERT " +
+                "AFTER INSERT ON `entry` BEGIN INSERT INTO `entry_fts`(`docid`, `merchant`, `note`) " +
+                "VALUES (NEW.`rowid`, NEW.`merchant`, NEW.`note`); END",
+        )
+        db.execSQL("INSERT INTO `entry_fts`(`entry_fts`) VALUES('rebuild')")
+    }
+
+    private fun backfillSplitsAndPayments(db: SupportSQLiteDatabase) {
+        db.query("SELECT id, splitsJson, paymentsJson FROM entry WHERE splitsJson != '' OR paymentsJson != ''").use { cursor ->
+            while (cursor.moveToNext()) {
+                val entryId = cursor.getString(0)
+                val splitsJson = cursor.getString(1).orEmpty()
+                val paymentsJson = cursor.getString(2).orEmpty()
+                EntryMeta.splits(splitsJson).forEachIndexed { index, split ->
+                    db.execSQL(
+                        "INSERT INTO entry_split(id, entryId, categoryId, amountMinor, sortOrder) VALUES(?, ?, ?, ?, ?)",
+                        arrayOf<Any?>("$entryId:s:$index", entryId, split.categoryId, split.amountMinor, index),
+                    )
+                }
+                EntryMeta.payments(paymentsJson).forEachIndexed { index, payment ->
+                    db.execSQL(
+                        "INSERT INTO entry_payment(id, entryId, accountId, amountMinor, sortOrder) VALUES(?, ?, ?, ?, ?)",
+                        arrayOf<Any?>("$entryId:p:$index", entryId, payment.accountId, payment.amountMinor, index),
+                    )
+                }
+            }
+        }
+    }
+}
+

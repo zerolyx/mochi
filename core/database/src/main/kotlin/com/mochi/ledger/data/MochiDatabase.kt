@@ -31,8 +31,14 @@ import androidx.room.RoomDatabase
         OperationLogEntity::class,
         InstallmentPlanEntity::class,
         InstallmentItemEntity::class,
+        EntrySplitEntity::class,
+        EntryPaymentEntity::class,
+        EntryFtsEntity::class,
+        EntryTemplateEntity::class,
+        ImportCategoryRuleEntity::class,
+        HiddenMemoryEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class MochiDatabase : RoomDatabase() {
@@ -52,6 +58,11 @@ abstract class MochiDatabase : RoomDatabase() {
     abstract fun trashDao(): TrashDao
     abstract fun operationLogDao(): OperationLogDao
     abstract fun installmentDao(): InstallmentDao
+    abstract fun entrySplitDao(): EntrySplitDao
+    abstract fun entryPaymentDao(): EntryPaymentDao
+    abstract fun entryTemplateDao(): EntryTemplateDao
+    abstract fun importRuleDao(): ImportRuleDao
+    abstract fun hiddenMemoryDao(): HiddenMemoryDao
 
     companion object {
         const val NAME = "mochi_local.db"
@@ -59,7 +70,14 @@ abstract class MochiDatabase : RoomDatabase() {
         fun build(context: Context): MochiDatabase =
             Room.databaseBuilder(context.applicationContext, MochiDatabase::class.java, NAME)
                 // 禁止 destructiveMigration：任何 schema 变化都必须显式迁移。
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                 .build()
     }
 }

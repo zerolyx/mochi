@@ -45,7 +45,7 @@ object ImportPlanner {
         "立减", "红包", "优惠", "补贴", "折扣", "减减卡", "抵扣", "积分", "集分宝", "消费券", "满减", "券",
     )
 
-    internal fun primaryFundingChannel(channelText: String): String {
+    fun primaryFundingChannel(channelText: String): String {
         val trimmed = channelText.trim()
         if (!trimmed.contains("&")) return trimmed
         val parts = trimmed.split("&").map { it.trim() }.filter { it.isNotEmpty() }
@@ -58,7 +58,7 @@ object ImportPlanner {
     private fun normalizeMerchantForDedup(text: String): String =
         text.lowercase().replace(Regex("""[\s\-—_·.,，。/()（）【】\[\]]+"""), "")
 
-    internal fun findManualDuplicateCandidate(
+    fun findManualDuplicateCandidate(
         row: ParsedBillRow,
         existingManualEntries: List<EntryEntity>,
     ): EntryEntity? {
@@ -436,7 +436,7 @@ object ImportPlanner {
         }
     }
 
-    internal fun normalizeRefundMerchant(name: String): String {
+    fun normalizeRefundMerchant(name: String): String {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return ""
         val base = trimmed
@@ -464,14 +464,14 @@ object ImportPlanner {
         return Money.parsePositiveMinor(match.groupValues[1])
     }
 
-    internal fun inferChannelFromStatus(status: String): String = when {
+    fun inferChannelFromStatus(status: String): String = when {
         status.contains("零钱通") -> "零钱通"
         status.contains("存入零钱") || status.contains("已到账") || status.contains("已收钱") -> "零钱"
         status.contains("余额宝") -> "余额宝"
         else -> ""
     }
 
-    internal fun resolveRowAccounts(
+    fun resolveRowAccounts(
         type: String,
         rawType: String,
         channelText: String,
@@ -620,7 +620,7 @@ object ImportPlanner {
         }
     }
 
-    internal fun matchAccountId(
+    fun matchAccountId(
         channelText: String,
         activeAccounts: List<AccountEntity>,
         sourcePlatform: String = "",

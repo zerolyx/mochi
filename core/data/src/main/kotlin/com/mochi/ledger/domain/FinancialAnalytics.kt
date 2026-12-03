@@ -812,7 +812,7 @@ object FinancialAnalytics {
                 it.categoryId != "cat-other-income-interest" &&
                 it.categoryId != "cat-other-income-invest" &&
                 rootCategoryIdOf(it.categoryId) != "cat-side-income"
-        }
+        }.sortedBy { it.occurredAt }
         val strongFractions = listOf(0.5, 1.0 / 3.0, 0.25, 0.2, 2.0 / 3.0, 0.75, 0.4, 0.6, 0.8)
         val giftFractions = listOf(0.5, 1.0 / 3.0, 0.25, 2.0 / 3.0, 0.75)
         val groupSplitTargets = buildList {
@@ -836,14 +836,24 @@ object FinancialAnalytics {
         )
 
         val pairs = mutableListOf<PairMatch>()
+        var windowStart = 0
+        var windowEnd = 0
+        val incomeCount = candidateIncomes.size
         for ((expense, net) in expenses) {
             if (net < 1_000L) continue
             val rootCat = rootCategoryIdOf(expense.categoryId)
             val isExcludedPersonalFixed = expense.categoryId in aaExcludedFixedCats || rootCat in aaExcludedFixedParents
-            val eligibleIn24h = candidateIncomes.filter { inc ->
-                inc.amountMinor < net &&
-                    inc.occurredAt >= expense.occurredAt - windowBeforeMs &&
-                    inc.occurredAt <= expense.occurredAt + window24hMs
+            val maxTime = expense.occurredAt + window24hMs
+            val minTime = expense.occurredAt - windowBeforeMs
+            while (windowEnd < incomeCount && candidateIncomes[windowEnd].occurredAt <= maxTime) windowEnd++
+            while (windowStart < windowEnd && candidateIncomes[windowStart].occurredAt < minTime) windowStart++
+            val eligibleIn24h = if (windowStart >= windowEnd) {
+                emptyList()
+            } else {
+                (windowStart until windowEnd).asSequence()
+                    .map { candidateIncomes[it] }
+                    .filter { it.amountMinor < net }
+                    .toList()
             }
             if (eligibleIn24h.isEmpty()) continue
 
