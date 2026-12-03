@@ -1,0 +1,37 @@
+# Gradle / build
+.gradle/
+.kotlin/
+**/build/
+local.properties
+keystore.properties
+release-keystore/
+*.jks
+*.keystore
+
+# Android Studio / IDE
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local test cache (Robolectric android-all jar, ~190 MB, auto-resolved when absent)
+.robolectric/
+
+# Local audit artifacts, deliverables, and large binary archives
+audit/
+deliverables/
+docs/*.zip
+docs/*.pdf
+docs/product-handbook-2026-11-11/
+docs/promo/
+docs/screenshots/
+
+# Tooling scratch directories
+.workbuddy/
+.qoder-credits/
+.playwright-mcp/
+
+# OS
+.DS_Store
+Thumbs.db

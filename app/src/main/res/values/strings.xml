@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">mochi</string>
+    <string name="shortcut_record_short">记一笔</string>
+    <string name="shortcut_record_long">打开记账页</string>
+    <string name="shortcut_import_short">导入账单</string>
+    <string name="shortcut_import_long">导入微信或支付宝账单</string>
+    <string name="widget_title">Mochi 本月支出</string>
+    <string name="widget_open">打开 Mochi</string>
+    <string name="widget_hint">点按继续记账</string>
+</resources>
