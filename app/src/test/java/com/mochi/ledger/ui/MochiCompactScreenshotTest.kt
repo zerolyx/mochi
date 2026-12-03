@@ -14,9 +14,11 @@ import com.mochi.ledger.MainActivity
 import com.mochi.ledger.MochiApplication
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.domain.NewEntry
+import com.mochi.ledger.test.ScreenshotTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runner.RunWith
@@ -27,6 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 
+@Category(ScreenshotTest::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xxhdpi")

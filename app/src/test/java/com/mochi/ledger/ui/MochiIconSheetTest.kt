@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mochi.ledger.test.ScreenshotTest
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -24,6 +26,7 @@ import kotlin.math.roundToInt
  * 这张测试把每个 key 按 14/16/20/24/32/40dp 实际像素画出来，
  * 用放大后的像素检查光学重量、重心、笔画粘连和暗色下的可读性。
  */
+@Category(ScreenshotTest::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
