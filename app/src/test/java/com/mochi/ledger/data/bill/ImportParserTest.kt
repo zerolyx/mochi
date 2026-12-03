@@ -457,8 +457,9 @@ class ImportParserTest {
             val linkedRefundAmt = linkedRefunds.sumOf { it.normalizedAmountMinor }
             val refundTotalAmt = refunds.sumOf { it.normalizedAmountMinor }.coerceAtLeast(1L)
             val futureRefundLinks = linkedRefunds.count { rf ->
-                val orig = rowById[rf.linkedEntryId]
-                orig?.occurredAt != null && rf.occurredAt != null && orig.occurredAt > rf.occurredAt + 60_000L
+                val origOccurredAt = rowById[rf.linkedEntryId]?.occurredAt
+                val rfOccurredAt = rf.occurredAt
+                origOccurredAt != null && rfOccurredAt != null && origOccurredAt > rfOccurredAt + 60_000L
             }
 
             val expMapped = expenses.count { it.primaryAccountId != null }

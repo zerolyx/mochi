@@ -51,9 +51,6 @@
     <ID>CyclomaticComplexMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun BillsFilterSheet( filter: BillsFilter, inImportBatch: Boolean, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;com.mochi.ledger.data.AccountEntity&gt;, tags: List&lt;com.mochi.ledger.data.TagEntity&gt; = emptyList(), onApply: (BillsFilter) -&gt; Unit, onReset: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:BudgetScreen.kt$@Composable fun BudgetScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:CategoriesScreen.kt$@Composable fun CategoriesScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:Common.kt$fun categoryGlyphKey(key: String?): String</ID>
-    <ID>CyclomaticComplexMethod:Common.kt$private fun DrawScope.drawAccountBadgeArt(spec: AccountBadgeSpec, dark: Boolean)</ID>
-    <ID>CyclomaticComplexMethod:Common.kt$private fun resolveAccountBadgeSpec( name: String, type: String, subtype: String, dark: Boolean, ): AccountBadgeSpec</ID>
     <ID>CyclomaticComplexMethod:DetailScreen.kt$@Composable fun DetailScreen( vm: MochiViewModel, entryId: String, onBack: () -&gt; Unit, onEdit: (EntryEntity) -&gt; Unit, onCopy: (EntryEntity) -&gt; Unit, onOpenRelated: ((String) -&gt; Unit)? = null, )</ID>
     <ID>CyclomaticComplexMethod:EntryMemoryMatcher.kt$EntryMemoryMatcher$fun match( query: String, entryType: String, history: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountEntity&gt;, ): EntryMemoryResult</ID>
     <ID>CyclomaticComplexMethod:EntryScreen.kt$@Composable private fun Keypad( compact: Boolean = false, hasOperator: Boolean = false, actionLabel: String = "完成", actionEnabled: Boolean = true, onDigit: (Char) -&gt; Unit, onDot: () -&gt; Unit, onOperator: (Char) -&gt; Unit, onClear: () -&gt; Unit, onBackspace: () -&gt; Unit, onAction: () -&gt; Unit, )</ID>
@@ -93,8 +90,6 @@
     <ID>CyclomaticComplexMethod:MochiApp.kt$@Composable fun MochiRoot( openRecurring: Boolean = false, onOpenedRecurring: () -&gt; Unit = {}, openAssets: Boolean = false, onOpenedAssets: () -&gt; Unit = {}, shortcut: String? = null, onShortcutConsumed: () -&gt; Unit = {}, sharedText: String? = null, onSharedTextConsumed: () -&gt; Unit = {}, vm: MochiViewModel = viewModel(), )</ID>
     <ID>CyclomaticComplexMethod:MochiBackup.kt$MochiBackup$fun export( db: MochiDatabase, now: Long = System.currentTimeMillis(), passphrase: CharArray? = null, context: Context? = null, ): BackupPayload</ID>
     <ID>CyclomaticComplexMethod:MochiBackup.kt$MochiBackup$suspend fun restore( db: MochiDatabase, json: String, passphrase: CharArray? = null, context: Context? = null, ): RestoreResult</ID>
-    <ID>CyclomaticComplexMethod:MochiGlyph.kt$fun canonicalMochiGlyphKey(key: String?): String</ID>
-    <ID>CyclomaticComplexMethod:MochiGlyph.kt$internal fun DrawScope.drawMochiGlyph( key: String?, tint: Color, strokeWidthDp: Float = 1.7f, )</ID>
     <ID>CyclomaticComplexMethod:MochiIconSheetTest.kt$MochiIconSheetTest$private fun renderSheet(name: String, title: String, keys: List&lt;String&gt;, dark: Boolean)</ID>
     <ID>CyclomaticComplexMethod:MochiRepository.kt$MochiRepository$private suspend fun validateEntryExtensions( draft: NewEntry, primary: AccountEntity?, counter: AccountEntity?, )</ID>
     <ID>CyclomaticComplexMethod:MochiRepository.kt$MochiRepository$private suspend fun writeMovements( entity: EntryEntity, primary: AccountEntity?, counter: AccountEntity?, affectsAssets: Boolean, now: Long, )</ID>
@@ -130,7 +125,6 @@
     <ID>CyclomaticComplexMethod:StatsEngine.kt$StatsEngine$private fun buildCategories( entries: List&lt;EntryEntity&gt;, credit: Map&lt;String, Long&gt;, categories: Map&lt;String, CategoryEntity&gt;, incomeMode: Boolean, ): List&lt;CategorySlice&gt;</ID>
     <ID>CyclomaticComplexMethod:StatsFilterSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable internal fun StatsFilterSheet( filter: StatsFilter, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountEntity&gt;, excludeFixed: Boolean, excludeOutliers: Boolean, outlierCount: Int, onApply: (StatsFilter, Boolean, Boolean) -&gt; Unit, onReset: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:StatsModels.kt$internal fun matchesStatsFilter( entry: EntryEntity, filter: StatsFilter, categoryIds: Set&lt;String&gt;?, ): Boolean</ID>
-    <ID>CyclomaticComplexMethod:StatsRange.kt$StatsRange$fun window( today: LocalDate, monthStartDay: Int = 1, weekStartMonday: Boolean = true, ): StatsWindow</ID>
     <ID>CyclomaticComplexMethod:StatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun StatsScreen( vm: MochiViewModel, onDrill: (StatsDrill) -&gt; Unit = {}, backEnabled: Boolean = true, )</ID>
     <ID>CyclomaticComplexMethod:StatsSummarySection.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun SummaryCard( data: StatsResult, metric: StatsMetric, periodTab: StatsPeriodTab, health: FinancialHealthMetrics?, velocity: SpendingVelocity?, expenseStructure: ExpenseStructureMetrics, hasPreviousRecords: Boolean, excludeFixed: Boolean, showBudget: Boolean, dominantPassiveSupport: Boolean = false, aaOffsetSummary: AaOffsetSummary = AaOffsetSummary(0, 0L, 0L), onInspectAaOffsets: () -&gt; Unit = {}, onInspectNetExpense: (() -&gt; Unit)? = null, )</ID>
     <ID>CyclomaticComplexMethod:StatsTrendSection.kt$@Composable internal fun CalendarCard( data: StatsResult, weekdayWeekend: WeekdayWeekendStats, selected: LocalDate?, onSelect: (LocalDate) -&gt; Unit, onDrill: (LocalDate) -&gt; Unit, weekStartMonday: Boolean = true, )</ID>
@@ -140,9 +134,7 @@
     <ID>CyclomaticComplexMethod:TagsScreen.kt$@Composable fun TagsScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:TemplatesScreen.kt$@Composable fun TemplatesScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:TemplatesScreen.kt$@Composable private fun TemplateEditorDialog( initial: EntryTemplate?, allCategories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountEntity&gt;, submitting: Boolean, submitError: String?, onDismiss: () -&gt; Unit, onSave: (EntryTemplate) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:Theme.kt$fun categoryTone( categoryId: String?, parentId: String?, iconKey: String?, tones: MochiTones, ): CategoryTone</ID>
     <ID>CyclomaticComplexMethod:YearHeatmap.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun YearHeatmapCard( entries: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, year: Int, onYearChange: (Int) -&gt; Unit, onDrill: (LocalDate, LocalDate) -&gt; Unit, filterSummary: String = "", modifier: Modifier = Modifier, )</ID>
-    <ID>ForEachOnRange:Dialogs.kt$(0..11).chunked(4)</ID>
     <ID>ForEachOnRange:SettingsScreen.kt$(1..28).chunked(7)</ID>
     <ID>ForEachOnRange:YearHeatmap.kt$(1..12).toList().chunked(columns)</ID>
     <ID>ForEachOnRange:YearHeatmap.kt$0..4</ID>
@@ -151,7 +143,6 @@
     <ID>LargeClass:FinancialAnalytics.kt$FinancialAnalytics</ID>
     <ID>LargeClass:ImportParserTest.kt$ImportParserTest</ID>
     <ID>LargeClass:ImportPlanner.kt$ImportPlanner</ID>
-    <ID>LargeClass:MochiGlyph.kt$GlyphScope</ID>
     <ID>LargeClass:MochiRepository.kt$MochiRepository</ID>
     <ID>LargeClass:MochiRepositoryTest.kt$MochiRepositoryTest</ID>
     <ID>LargeClass:MochiViewModel.kt$MochiViewModel : AndroidViewModel</ID>
@@ -167,7 +158,6 @@
     <ID>LongMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun BillsFilterSheet( filter: BillsFilter, inImportBatch: Boolean, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;com.mochi.ledger.data.AccountEntity&gt;, tags: List&lt;com.mochi.ledger.data.TagEntity&gt; = emptyList(), onApply: (BillsFilter) -&gt; Unit, onReset: () -&gt; Unit, )</ID>
     <ID>LongMethod:BudgetScreen.kt$@Composable fun BudgetScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>LongMethod:CategoriesScreen.kt$@Composable fun CategoriesScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>LongMethod:Common.kt$private fun DrawScope.drawAccountBadgeArt(spec: AccountBadgeSpec, dark: Boolean)</ID>
     <ID>LongMethod:DetailScreen.kt$@Composable fun DetailScreen( vm: MochiViewModel, entryId: String, onBack: () -&gt; Unit, onEdit: (EntryEntity) -&gt; Unit, onCopy: (EntryEntity) -&gt; Unit, onOpenRelated: ((String) -&gt; Unit)? = null, )</ID>
     <ID>LongMethod:EntryScreen.kt$@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun EntryScreen( vm: MochiViewModel, initialDraft: QuickDraft? = null, editing: EntryEntity? = null, initialTagIds: List&lt;String&gt; = emptyList(), undoMessage: String? = null, onUndo: () -&gt; Unit = {}, onDismissUndo: () -&gt; Unit = {}, onClose: () -&gt; Unit, onSaved: () -&gt; Unit, )</ID>
     <ID>LongMethod:HomeScreen.kt$@Composable fun HomeScreen( vm: MochiViewModel, onRecord: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenSearch: () -&gt; Unit = onOpenBills, onOpenEntryDraft: (QuickDraft, Boolean) -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, onOpenLedgerManager: () -&gt; Unit, onOpenRecurring: () -&gt; Unit, onOpenImport: () -&gt; Unit, onOpenStats: () -&gt; Unit, onOpenBudget: () -&gt; Unit = {}, quickSavedNonce: Int = 0, )</ID>
@@ -204,11 +194,9 @@
     <ID>LongParameterList:AssetsScreen.kt$( liabilityRows: List&lt;AccountWithBalance&gt;, creditDebtMinor: Long, installmentRemainingMinor: Long, activeInstallmentCount: Int, receivableMinor: Long, payableMinor: Long, creditCycles: Map&lt;String, MochiRepository.CreditCardCycle&gt; = emptyMap(), creditLimits: Map&lt;String, Long&gt; = emptyMap(), onOpenAccount: (AccountWithBalance) -&gt; Unit, onRepay: (AccountWithBalance) -&gt; Unit, onAddCredit: () -&gt; Unit, onOpenInstallments: () -&gt; Unit, onOpenLoans: () -&gt; Unit, onOpenSavings: () -&gt; Unit, )</ID>
     <ID>LongParameterList:BillCategoryClassifier.kt$BillCategoryClassifier$( merchant: String, item: String, noteRaw: String, rawType: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, zone: ZoneId, categories: List&lt;CategoryEntity&gt;, historyHints: Map&lt;String, String&gt; = emptyMap(), customRules: List&lt;ImportCategoryRule&gt; = emptyList(), rawCategory: String = "", rawSubCategory: String = "", explicitLedgerCategory: Boolean = false, )</ID>
     <ID>LongParameterList:BillParser.kt$BillParser$( index: Int, row: List&lt;String&gt;, direction: String, amountRaw: String, txId: String, type: String, amountMinor: Long?, occurredAt: Long?, timeKnown: Boolean, merchant: String, item: String, noteRaw: String, categoryId: String?, suggested: String, accountName: String, externalKey: String?, message: String, rawStatus: String = "", duplicateInFile: Boolean = false, rawType: String = "", rawMerchantOrderId: String = "", feeMinor: Long = 0L, rawCategory: String = "", rawSubCategory: String = "", counterAccountName: String = "", )</ID>
-    <ID>LongParameterList:ExtraDao.kt$EntryExtraDao$( ledgerId: String, start: Long, end: Long, type: String, categoryId: String?, accountId: String?, source: String?, minMinor: Long?, maxMinor: Long?, tagId: String?, query: String, limit: Int, offset: Int, )</ID>
     <ID>LongParameterList:HomeScreen.kt$( vm: MochiViewModel, onRecord: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenSearch: () -&gt; Unit = onOpenBills, onOpenEntryDraft: (QuickDraft, Boolean) -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, onOpenLedgerManager: () -&gt; Unit, onOpenRecurring: () -&gt; Unit, onOpenImport: () -&gt; Unit, onOpenStats: () -&gt; Unit, onOpenBudget: () -&gt; Unit = {}, quickSavedNonce: Int = 0, )</ID>
     <ID>LongParameterList:ImportScreen.kt$( plan: ImportPlan, rows: List&lt;ImportRowEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountWithBalance&gt;, filter: String, query: String, page: Int, editId: String?, busy: Boolean, error: String?, recordWithdrawalFees: Boolean, onToggleRecordFees: () -&gt; Unit, onQuickCreateChannel: (UnmatchedChannelSuggestion) -&gt; Unit, onFilter: (String) -&gt; Unit, onQuery: (String) -&gt; Unit, onPage: (Int) -&gt; Unit, onEdit: (ImportRowEntity) -&gt; Unit, onToggle: (ImportRowEntity) -&gt; Unit, onSetType: (ImportRowEntity, String) -&gt; Unit, onSetCategory: (ImportRowEntity, String?) -&gt; Unit, onApplyMerchantCategory: (ImportRowEntity, String) -&gt; Unit, onSetAccount: (ImportRowEntity, String?, String?) -&gt; Unit, onSetAmount: (ImportRowEntity, String) -&gt; Unit, onSetDate: (ImportRowEntity, String) -&gt; Unit, onLinkRefund: (ImportRowEntity) -&gt; Unit = {}, onSelectAll: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onSelectNone: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onInvert: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onBulkType: (String, List&lt;ImportRowEntity&gt;) -&gt; Unit, onOpenBulkCategory: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onOpenChannelMap: () -&gt; Unit, onCommit: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>LongParameterList:ImportScreen.kt$( row: ImportRowEntity, allRows: List&lt;ImportRowEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountWithBalance&gt;, sameMerchantOtherCount: Int, expanded: Boolean, onToggle: () -&gt; Unit, onEdit: () -&gt; Unit, onSetType: (String) -&gt; Unit, onSetCategory: (String?) -&gt; Unit, onApplyMerchantCategory: (String) -&gt; Unit, onSetAccount: (String?, String?) -&gt; Unit, onSetAmount: (String) -&gt; Unit, onSetDate: (String) -&gt; Unit, onLinkRefund: () -&gt; Unit = {}, )</ID>
-    <ID>LongParameterList:MochiDao.kt$EntryDao$( ledgerIds: List&lt;String&gt;, start: Long, end: Long, type: String, categoryId: String?, accountId: String?, source: String?, minMinor: Long?, maxMinor: Long?, tagId: String?, query: String, importBatchId: String? = null, )</ID>
     <ID>LongParameterList:MochiRepository.kt$MochiRepository$( ledgerId: String, name: String, type: String, amountMinor: Long, categoryId: String?, accountId: String?, frequency: String, startDate: LocalDate, dayOfMonth: Int, endDate: LocalDate?, reminderDaysBefore: Int, intervalUnit: String = "month", intervalCount: Int = 1, autoPost: Boolean = false, now: Long = System.currentTimeMillis(), )</ID>
     <ID>LongParameterList:MochiRepository.kt$MochiRepository$( ledgerId: String, start: Long, endExclusive: Long, type: String, categoryId: String?, accountId: String?, source: String?, minMinor: Long?, maxMinor: Long?, tagId: String?, query: String, limit: Int = 10_000, )</ID>
     <ID>LongParameterList:MochiRepository.kt$MochiRepository$( ledgerIds: List&lt;String&gt;, start: Long, endExclusive: Long, type: String, categoryId: String?, accountId: String?, source: String?, minMinor: Long?, maxMinor: Long?, tagId: String? = null, query: String, importBatchId: String? = null, )</ID>
@@ -218,7 +206,6 @@
     <ID>LongParameterList:StatsCategorySection.kt$( slices: List&lt;CategorySlice&gt;, variances: List&lt;CategoryVariance&gt;, subcategories: List&lt;SubcategorySlice&gt;, expenseStructure: ExpenseStructureMetrics, total: Long, isIncome: Boolean, categoryById: Map&lt;String, CategoryEntity&gt;, showSubLevel: Boolean, onToggleLevel: (Boolean) -&gt; Unit, showAll: Boolean, onToggleShowAll: () -&gt; Unit, onOpenCategory: (CategorySlice) -&gt; Unit, onOpenSubcategory: (SubcategorySlice) -&gt; Unit, categoryBudgetByParentId: Map&lt;String, Long&gt; = emptyMap(), )</ID>
     <ID>LongParameterList:StatsSummarySection.kt$( data: StatsResult, metric: StatsMetric, periodTab: StatsPeriodTab, health: FinancialHealthMetrics?, velocity: SpendingVelocity?, expenseStructure: ExpenseStructureMetrics, hasPreviousRecords: Boolean, excludeFixed: Boolean, showBudget: Boolean, dominantPassiveSupport: Boolean = false, aaOffsetSummary: AaOffsetSummary = AaOffsetSummary(0, 0L, 0L), onInspectAaOffsets: () -&gt; Unit = {}, onInspectNetExpense: (() -&gt; Unit)? = null, )</ID>
     <ID>LongParameterList:StatsTrendSection.kt$( data: StatsResult, metric: StatsMetric, trendMode: TrendViewMode, onChangeTrendMode: (TrendViewMode) -&gt; Unit, comparePrevious: Boolean, onToggleCompare: () -&gt; Unit, previousPoints: List&lt;V22TrendPoint&gt;, pacingSeries: List&lt;PacingPoint&gt;, selectedIndex: Int, onSelect: (Int) -&gt; Unit, onDrill: () -&gt; Unit, onAllEntries: () -&gt; Unit, )</ID>
-    <ID>LoopWithTooManyJumpStatements:AmountExpression.kt$AmountExpression.Parser$while</ID>
     <ID>LoopWithTooManyJumpStatements:BillParser.kt$BillParser$for</ID>
     <ID>LoopWithTooManyJumpStatements:CategoryLanguageMatcher.kt$CategoryLanguageMatcher$for</ID>
     <ID>LoopWithTooManyJumpStatements:EntryMemoryMatcher.kt$EntryMemoryMatcher$for</ID>
@@ -259,7 +246,6 @@
     <ID>MaxLineLength:BudgetScreen.kt$mutableStateOf(editing?.categoryId ?: presetCategoryId ?: parents.firstOrNull { !byCategoryContains(categoryBudgets, it.id) }?.id)</ID>
     <ID>MaxLineLength:BudgetScreen.kt$style = MochiType.small.copy(fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)</ID>
     <ID>MaxLineLength:CategoriesScreen.kt$style = MochiType.small.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)</ID>
-    <ID>MaxLineLength:Common.kt$Text(value, style = MochiType.subMoney.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = tones.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
     <ID>MaxLineLength:DetailScreen.kt$"${categories.firstOrNull { c -&gt; c.id == it.categoryId }?.name ?: "未分类"} ${Money.formatMinor(it.amountMinor)}"</ID>
     <ID>MaxLineLength:DetailScreen.kt$"${current.primaryAccountId?.let { accounts[it]?.name } ?: "—"} → ${current.counterAccountId?.let { accounts[it]?.name } ?: "—"}"</ID>
     <ID>MaxLineLength:DetailScreen.kt$"汇率 ${java.math.BigDecimal(current.counterRateMicros).movePointLeft(6).stripTrailingZeros().toPlainString()}"</ID>
@@ -274,8 +260,6 @@
     <ID>MaxLineLength:EntryScreen.kt$"${Money.formatMinor(template.amountMinor)} · ${if (template.ledgerId.isBlank()) "通用模板" else "当前账本模板"}\n选择填入表单核对，或直接记入。"</ID>
     <ID>MaxLineLength:EntryScreen.kt$EntryFormState$var counterTouched by mutableStateOf(editing?.counterAccountId != null || initialDraft?.counterTouched == true || initialDraft?.counterAccountId != null)</ID>
     <ID>MaxLineLength:EntryScreen.kt$MochiGlyph(if (continuous) "check" else "replay", if (continuous) tones.pine else tones.muted, Modifier.size(12.dp), 1.8f)</ID>
-    <ID>MaxLineLength:ExtraDao.kt$EntryExtraDao$@Query("SELECT * FROM entry WHERE (primaryAccountId = :accountId OR counterAccountId = :accountId) AND occurredAt &gt;= :start AND occurredAt &lt; :end ORDER BY occurredAt")</ID>
-    <ID>MaxLineLength:ExtraDao.kt$EntryExtraDao$@Query("SELECT * FROM entry WHERE ledgerId = :ledgerId AND merchant = :merchant AND type IN ('expense','income') ORDER BY occurredAt DESC LIMIT 1")</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e$idx", "l1", EntryType.EXPENSE, 1_500, "cat-food-lunch", "acc-wx", null, ts(idx.coerceAtMost(8), 5), true, "凯路创新", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e-dinner", "l1", EntryType.EXPENSE, 14_000, "cat-food-lunch", "acc-wx", null, ts(9, 10, 18), true, "火锅店", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e-tuition", "l1", EntryType.EXPENSE, 731_000, "cat-edu-tuition", "acc-wx", null, ts(8, 23), true, "岭南师范学院", "平台缴费", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
@@ -369,18 +353,10 @@
     <ID>MaxLineLength:LoanScreen.kt$MochiTextField(principal, { principal = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "本次本金", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:LoanScreen.kt$MochiTextField(principal, { principal = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "本金", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:LoanScreen.kt$androidx.compose.foundation.layout</ID>
-    <ID>MaxLineLength:MigrationTest.kt$MigrationTest$"INSERT INTO entry(id,ledgerId,type,amountMinor,occurredAt,timeKnown,merchant,note,source,affectsAssets,createdAt,updatedAt) "</ID>
     <ID>MaxLineLength:MochiApp.kt$&lt;no name provided&gt;$if</ID>
     <ID>MaxLineLength:MochiApp.kt$&lt;no name provided&gt;$override</ID>
     <ID>MaxLineLength:MochiApp.kt$Text("输入 PIN 解锁账本", style = MochiType.small, color = tones.muted, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))</ID>
     <ID>MaxLineLength:MochiApp.kt$onDuplicateEntry = { entry -&gt; entryRequest = EntryRequest(draft = entry.toDuplicateDraft()) }</ID>
-    <ID>MaxLineLength:MochiDao.kt$AccountDao$@Query("SELECT * FROM account_movement WHERE accountId = :accountId ORDER BY occurredAt DESC, createdAt DESC LIMIT :limit OFFSET :offset")</ID>
-    <ID>MaxLineLength:MochiDao.kt$AccountDao$@Query("SELECT COALESCE(SUM(a.openingBalanceMinor + COALESCE((SELECT SUM(m.deltaMinor) FROM account_movement m WHERE m.accountId = a.id AND m.occurredAt &gt;= a.openingDate), 0)), 0) FROM account a WHERE a.archived = 0 AND a.type = 'asset' AND a.includeInNetWorth = 1")</ID>
-    <ID>MaxLineLength:MochiDao.kt$AccountDao$@Query("SELECT COALESCE(SUM(a.openingBalanceMinor + COALESCE((SELECT SUM(m.deltaMinor) FROM account_movement m WHERE m.accountId = a.id AND m.occurredAt &gt;= a.openingDate), 0)), 0) FROM account a WHERE a.archived = 0 AND a.type = 'liability' AND a.includeInNetWorth = 1")</ID>
-    <ID>MaxLineLength:MochiDao.kt$AccountDao$@Query("SELECT COALESCE(SUM(deltaMinor), 0) FROM account_movement WHERE accountId = :accountId AND occurredAt &gt;= :from AND occurredAt &lt; :to")</ID>
-    <ID>MaxLineLength:MochiDao.kt$EntryDao$@Query("SELECT * FROM entry WHERE ledgerId IN (:ledgerIds) AND occurredAt &gt;= :start AND occurredAt &lt; :end ORDER BY occurredAt DESC, id DESC LIMIT :limit OFFSET :offset")</ID>
-    <ID>MaxLineLength:MochiDao.kt$EntryDao$@Query("SELECT * FROM entry WHERE ledgerId IN (:ledgerIds) AND occurredAt &gt;= :start AND occurredAt &lt; :end ORDER BY occurredAt DESC, id DESC LIMIT :limit")</ID>
-    <ID>MaxLineLength:MochiDao.kt$EntryDao$@Query("SELECT * FROM entry WHERE ledgerId IN (:ledgerIds) AND occurredAt &gt;= :start AND occurredAt &lt; :end ORDER BY occurredAt DESC, id DESC")</ID>
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$"借贷缺流水" to "SELECT COUNT(*) FROM loan l WHERE l.entryId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entry e WHERE e.id=l.entryId)"</ID>
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$"借贷缺账户" to "SELECT COUNT(*) FROM loan l WHERE l.accountId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM account a WHERE a.id=l.accountId)"</ID>
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$"储蓄划拨缺流水" to "SELECT COUNT(*) FROM savings_allocation a WHERE a.entryId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entry e WHERE e.id=a.entryId)"</ID>
@@ -418,9 +394,6 @@
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$AccountEntity(newId("acc"), "微信零钱", AccountType.ASSET, AccountType.WALLET, 0, todayStart, sortOrder = 1, createdAt = now)</ID>
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$AccountEntity(newId("acc"), "支付宝", AccountType.ASSET, AccountType.WALLET, 0, todayStart, sortOrder = 2, createdAt = now)</ID>
     <ID>MaxLineLength:MochiRepository.kt$MochiRepository$summary = "${EntryType.label(target.type)} ${Money.formatMinor(target.amountMinor)}${if (target.merchant.isBlank()) "" else " · ${target.merchant}"}"</ID>
-    <ID>MaxLineLength:Money.kt$Money$abs &gt;= 100_000L -&gt; sign + BigDecimal(abs).divide(BigDecimal(100_000L), 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "k"</ID>
-    <ID>MaxLineLength:Money.kt$Money$abs &gt;= 10_000_000_000L -&gt; sign + BigDecimal(abs).divide(BigDecimal(10_000_000_000L), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "亿"</ID>
-    <ID>MaxLineLength:Money.kt$Money$abs &gt;= 1_000_000L -&gt; sign + BigDecimal(abs).divide(BigDecimal(1_000_000L), 1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "万"</ID>
     <ID>MaxLineLength:RecurringScreen.kt$MochiTextField(amount, { amount = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "每次金额", placeholder = "0.00", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:RecurringScreen.kt$MochiTextField(intervalCount, { intervalCount = it.filter { c -&gt; c.isDigit() }.take(3) }, label = "间隔数 N（1–200）", keyboardType = KeyboardType.Number)</ID>
     <ID>MaxLineLength:ReimbursementScreen.kt$"${statusLabel(claim.status)} · 申请 ${Money.formatMinor(claim.amountMinor)} · 已到账 ${Money.formatMinor(claim.receivedMinor)}"</ID>
@@ -451,8 +424,6 @@
     <ID>MaxLineLength:StatsSummarySection.kt$Text("$pct%", style = MochiType.note.copy(fontFeatureSettings = "tnum"), color = tones.muted, modifier = Modifier.padding(end = 10.dp))</ID>
     <ID>MaxLineLength:StatsSummarySection.kt$Text(Money.formatMinor(summary.estimatedRealExpenseMinor), style = MochiType.subMoney.copy(fontSize = 14.sp), color = tones.ink)</ID>
     <ID>MaxLineLength:StatsTrendSection.kt$"工作日日均 ${Money.formatMinor(weekdayWeekend.weekdayAvgMinor)} · 周末日均 ${Money.formatMinor(weekdayWeekend.weekendAvgMinor)}"</ID>
-    <ID>MaxLineLength:Theme.kt$CategoryTonePair(CategoryTone(Color(0xFFA6813B), Color(0xFFF7F2E4)), CategoryTone(Color(0xFFD9BA78), Color(0xFF342E1F)))</ID>
-    <ID>MaxLineLength:TrashCodec.kt$TrashCodec$counterOriginalAmountMinor = if (node.isNull("counterOriginalAmountMinor")) null else node.optLong("counterOriginalAmountMinor")</ID>
     <ID>MaxLineLength:YearHeatmap.kt$Box(Modifier.fillMaxWidth((amount.toFloat() / maximum).coerceIn(.08f, 1f)).height(3.dp).background(tones.pine))</ID>
     <ID>MaxLineLength:YearHeatmap.kt$Text("${index + 1}", style = MochiType.small.copy(fontSize = 7.5.sp), color = if (enabled) tones.muted else tones.muted.copy(alpha = .5f))</ID>
     <ID>MaxLineLength:YearHeatmap.kt$Text(name, style = MochiType.small.copy(fontSize = 10.5.sp), color = tones.inkSoft, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)</ID>
@@ -466,15 +437,11 @@
     <ID>NestedBlockDepth:RecurringSchedule.kt$RecurringSchedule$fun nextDueDate(rule: RecurringRuleEntity, today: LocalDate = LocalDate.now()): LocalDate?</ID>
     <ID>NestedBlockDepth:RichStatsCharts.kt$private fun v22TreemapBlocks( slices: List&lt;V22Slice&gt;, width: Float, height: Float, gap: Float, ): List&lt;V22TreemapBlock&gt;</ID>
     <ID>NestedBlockDepth:TableReader.kt$TableReader$private fun parseSheet(xml: ByteArray, shared: List&lt;String&gt;): List&lt;List&lt;String&gt;&gt;</ID>
-    <ID>NewLineAtEndOfFile:ExtraDao.kt$com.mochi.ledger.data.ExtraDao.kt</ID>
     <ID>NewLineAtEndOfFile:MochiTrashUndoTest.kt$com.mochi.ledger.ui.MochiTrashUndoTest.kt</ID>
     <ID>ThrowsCount:StatsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun StatsScreen( vm: MochiViewModel, onDrill: (StatsDrill) -&gt; Unit = {}, backEnabled: Boolean = true, )</ID>
     <ID>TooGenericExceptionCaught:HealthScreen.kt$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:MochiViewModel.kt$MochiViewModel$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:StatsScreen.kt$failure: Exception</ID>
-    <ID>UnusedParameter:Common.kt$dark: Boolean</ID>
-    <ID>UnusedParameter:Common.kt$eyebrow: String? = null</ID>
-    <ID>UnusedParameter:Common.kt$tint: Color</ID>
     <ID>UnusedParameter:DetailScreen.kt$iconKey: String? = null</ID>
     <ID>UnusedParameter:ImportScreen.kt$vm: MochiViewModel</ID>
     <ID>UnusedParameter:MochiRepository.kt$MochiRepository$occurredAt: Long = System.currentTimeMillis()</ID>

@@ -36,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -270,12 +269,13 @@ fun DetailScreen(
                         },
                         "wallet",
                     )
-                    if (current.type == EntryType.TRANSFER && current.counterOriginalAmountMinor != null) {
+                    val counterOriginalMinor = current.counterOriginalAmountMinor
+                    if (current.type == EntryType.TRANSFER && counterOriginalMinor != null) {
                         DetailDivider()
                         val counterCode = current.counterAccountId?.let { accounts[it]?.currency } ?: "CNY"
                         DetailRow(
                             "转入",
-                            "${com.mochi.ledger.data.CurrencyUnits.originalText(current.counterOriginalAmountMinor, counterCode)} · " +
+                            "${com.mochi.ledger.data.CurrencyUnits.originalText(counterOriginalMinor, counterCode)} · " +
                                 "折合 ${Money.formatMinor(current.counterAmountMinor ?: current.amountMinor)} · " +
                                 "汇率 ${java.math.BigDecimal(current.counterRateMicros).movePointLeft(6).stripTrailingZeros().toPlainString()}",
                             "swap",
@@ -283,11 +283,12 @@ fun DetailScreen(
                     }
                     DetailDivider()
                     DetailRow("余额影响", if (current.affectsAssets) "已计入账户余额" else "仅计入账单与统计", "check")
-                    if (current.currency != "CNY" && current.originalAmountMinor != null) {
+                    val originalMinor = current.originalAmountMinor
+                    if (current.currency != "CNY" && originalMinor != null) {
                         DetailDivider()
                         DetailRow(
                             "原币",
-                            "${com.mochi.ledger.data.CurrencyUnits.originalText(current.originalAmountMinor, current.currency)} · " +
+                            "${com.mochi.ledger.data.CurrencyUnits.originalText(originalMinor, current.currency)} · " +
                                 "汇率 ${java.math.BigDecimal(current.rateMicros).movePointLeft(6).stripTrailingZeros().toPlainString()}",
                             "wallet",
                         )
@@ -351,8 +352,9 @@ fun DetailScreen(
                         ) {
                             attachments.forEach { attachment ->
                                 Box(Modifier.size(84.dp)) {
-                                    val bitmap by produceState<android.graphics.Bitmap?>(null, attachment.id) {
-                                        value = withContext(Dispatchers.Default) {
+                                    var bitmap by remember(attachment.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                                    LaunchedEffect(attachment.id) {
+                                        bitmap = withContext(Dispatchers.Default) {
                                             decodeSampled(attachment.bytes, 240)
                                         }
                                     }
@@ -420,8 +422,9 @@ fun DetailScreen(
             Box(
                 Modifier.fillMaxWidth().heightIn(max = 680.dp).clip(RoundedCornerShape(18.dp)).background(tones.ink),
             ) {
-                val bitmap by produceState<android.graphics.Bitmap?>(null, attachment.id) {
-                    value = withContext(Dispatchers.Default) {
+                var bitmap by remember(attachment.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                LaunchedEffect(attachment.id) {
+                    bitmap = withContext(Dispatchers.Default) {
                         decodeSampled(attachment.bytes, 1600)
                     }
                 }

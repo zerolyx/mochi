@@ -205,13 +205,14 @@ private class EntryFormState(
             ?: editing?.rateMicros?.let { java.math.BigDecimal(it).movePointLeft(6).stripTrailingZeros().toPlainString() }
             ?: "1",
     )
+    val editingOriginalMinor = editing?.originalAmountMinor
     var amountText by mutableStateOf(
         when {
             initialDraft != null -> initialDraft.amountText
             editing == null -> ""
-            editing.currency != "CNY" && editing.originalAmountMinor != null -> {
+            editing.currency != "CNY" && editingOriginalMinor != null -> {
                 val unit = com.mochi.ledger.data.CurrencyUnits.of(editing.currency)
-                java.math.BigDecimal(editing.originalAmountMinor)
+                java.math.BigDecimal(editingOriginalMinor)
                     .movePointLeft(unit.decimals)
                     .setScale(unit.decimals)
                     .toPlainString()
@@ -3548,9 +3549,10 @@ private fun baselineForEditing(
     tagIds: List<String>,
     accounts: List<AccountEntity>,
 ): EntryBaseline {
-    val amountText = if (entry.currency != "CNY" && entry.originalAmountMinor != null) {
+    val originalMinor = entry.originalAmountMinor
+    val amountText = if (entry.currency != "CNY" && originalMinor != null) {
         val unit = com.mochi.ledger.data.CurrencyUnits.of(entry.currency)
-        java.math.BigDecimal(entry.originalAmountMinor).movePointLeft(unit.decimals).setScale(unit.decimals).toPlainString()
+        java.math.BigDecimal(originalMinor).movePointLeft(unit.decimals).setScale(unit.decimals).toPlainString()
     } else {
         Money.inputText(entry.amountMinor)
     }

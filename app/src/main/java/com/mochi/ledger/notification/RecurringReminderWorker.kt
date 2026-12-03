@@ -1,21 +1,26 @@
 package com.mochi.ledger.notification
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.mochi.ledger.data.MochiDatabase
+import com.mochi.ledger.data.MochiDatabaseHolder
 import com.mochi.ledger.data.MochiRepository
 import com.mochi.ledger.domain.RecurringReminderPlanner
 import com.mochi.ledger.domain.RecurringSchedule
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
-class RecurringReminderWorker(
-    appContext: Context,
-    params: WorkerParameters,
+@HiltWorker
+class RecurringReminderWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val databaseHolder: MochiDatabaseHolder,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        val db = MochiDatabase.build(applicationContext)
+        val db = databaseHolder.database
         return try {
             val today = LocalDate.now()
             val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -74,8 +79,6 @@ class RecurringReminderWorker(
             throw e
         } catch (_: Throwable) {
             Result.retry()
-        } finally {
-            db.close()
         }
     }
 

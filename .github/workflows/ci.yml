@@ -26,7 +26,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Detekt Static Analysis
-        run: ./gradlew :app:detekt --no-daemon
+        run: ./gradlew detekt --no-daemon
+
+      - name: Core Unit Tests
+        run: ./gradlew :core:domain:test :core:database:testDebugUnitTest :core:datastore:testDebugUnitTest --no-daemon
 
       - name: Fast Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon

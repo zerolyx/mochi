@@ -1794,8 +1794,9 @@ class MochiRepository(private val db: MochiDatabase) {
         val rule = recurringDao.byId(ruleId) ?: error("规则不存在")
         require(rule.enabled) { "这条规则已暂停" }
         val existing = recurringDao.occurrence(ruleId, periodKeyValue)
-        if (existing?.status == "recorded" && existing.entryId != null) {
-            return@withTransaction existing.entryId
+        val existingEntryId = existing?.entryId
+        if (existing?.status == "recorded" && existingEntryId != null) {
+            return@withTransaction existingEntryId
         }
         val due = RecurringSchedule.dueDate(rule, periodKeyValue) ?: error("这一期不在规则范围内")
         val zone = ZoneId.systemDefault()
@@ -2237,12 +2238,13 @@ class MochiRepository(private val db: MochiDatabase) {
         val fpCounts = mutableMapOf<String, Int>()
         val precomputedKeys = HashMap<String, String>(rows.size)
         rows.sortedBy { it.rowIndex }.forEach { row ->
+            val rowOccurredAt = row.occurredAt
             precomputedKeys[row.id] = if (row.rawTransactionId.isNotBlank()) {
                 "${batch.sourcePlatform}:${row.rawTransactionId}"
-            } else if (row.occurredAt != null && row.normalizedAmountMinor > 0L) {
+            } else if (rowOccurredAt != null && row.normalizedAmountMinor > 0L) {
                 val base = com.mochi.ledger.data.bill.BillParser.fallbackBaseFingerprint(
                     batch.sourcePlatform,
-                    row.occurredAt,
+                    rowOccurredAt,
                     row.normalizedType,
                     row.normalizedAmountMinor,
                     row.merchant,
@@ -2251,7 +2253,7 @@ class MochiRepository(private val db: MochiDatabase) {
                 fpCounts[base] = occ
                 com.mochi.ledger.data.bill.BillParser.fallbackExternalKey(
                     batch.sourcePlatform,
-                    row.occurredAt,
+                    rowOccurredAt,
                     row.normalizedType,
                     row.normalizedAmountMinor,
                     row.merchant,
@@ -2299,9 +2301,10 @@ class MochiRepository(private val db: MochiDatabase) {
             }
             val linkedOriginal = row.linkedEntryId?.let { rowEntryIds[it] ?: it }
             val originalEntry = linkedOriginal?.let { entryDao.byId(it) }
+            val rowOccurredAt = row.occurredAt
             val refundLinkOk = row.normalizedType != EntryType.REFUND || linkedOriginal == null ||
                 (originalEntry != null && originalEntry.ledgerId == batch.ledgerId && originalEntry.type == EntryType.EXPENSE &&
-                    row.occurredAt != null && originalEntry.occurredAt <= row.occurredAt)
+                    rowOccurredAt != null && originalEntry.occurredAt <= rowOccurredAt)
             val refundAmountOk = row.normalizedType != EntryType.REFUND || originalEntry == null ||
                 entryDao.linkedTo(originalEntry.id).filter { it.type == EntryType.REFUND }
                     .sumOf { it.amountMinor } + row.normalizedAmountMinor <= originalEntry.amountMinor
@@ -2646,7 +2649,11 @@ class MochiRepository(private val db: MochiDatabase) {
                 AccountMovementEntity(
                     id = newId("mv"),
                     accountId = counter.id,
-                    deltaMinor = com.mochi.ledger.domain.AccountMath.delta(counter.type, "in", entity.counterAmountMinor),
+                    deltaMinor = com.mochi.ledger.domain.AccountMath.delta(
+                        counter.type,
+                        "in",
+                        entity.counterAmountMinor ?: entity.amountMinor,
+                    ),
                     kind = "transfer_in",
                     reason = "来自 ${primary.name}",
                     sourceEntryId = entity.id,

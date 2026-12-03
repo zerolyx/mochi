@@ -1,26 +1,31 @@
 package com.mochi.ledger.data.backup
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.mochi.ledger.MochiApplication
+import com.mochi.ledger.data.MochiDatabaseHolder
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import java.io.File
 
-class LocalBackupWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class LocalBackupWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    private val databaseHolder: MochiDatabaseHolder,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val app = applicationContext as? MochiApplication ?: return Result.failure()
+        val context = applicationContext
         return try {
-            val passphrase = LocalBackupKeyManager.getOrCreatePassphrase(app)
+            val passphrase = LocalBackupKeyManager.getOrCreatePassphrase(context)
             val payload = try {
-                MochiBackup.export(app.database, passphrase = passphrase, context = app)
+                MochiBackup.export(databaseHolder.database, passphrase = passphrase, context = context)
             } finally {
                 passphrase.fill('\u0000')
             }
-            val dir = File(app.filesDir, "backups").apply { mkdirs() }
+            val dir = File(context.filesDir, "backups").apply { mkdirs() }
             val target = File(dir, "mochi-auto-${System.currentTimeMillis()}.json")
             // 先写临时文件再改名：中途被杀不会留下半个 JSON 覆盖掉可用的旧备份。
             val temp = File(dir, "${target.name}.tmp")

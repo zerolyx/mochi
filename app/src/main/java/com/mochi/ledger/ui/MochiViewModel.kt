@@ -134,6 +134,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = (application as MochiApplication).database
     private val repo = (application as MochiApplication).repository
+    private val preferencesDataSource = (application as MochiApplication).preferencesDataSource
     private val prefs = application.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
     private val zone = ZoneId.systemDefault()
     // 单条有界缓存：内容严格相等才命中，避免切 Tab 后重复跑聚合；源查询仍会重新确认数据。
@@ -809,6 +810,20 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
             accounts = repo.accountsNow().associateBy { it.id },
             tags = repo.entryTagNames(),
         )
+    }
+
+    val externalBackupTree: StateFlow<String?> = preferencesDataSource.externalBackupTree
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val externalBackupStatus: StateFlow<String?> = preferencesDataSource.externalBackupStatus
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    suspend fun updateExternalBackupResult(treeUri: String, status: String) {
+        preferencesDataSource.updateExternalBackupResult(treeUri, status)
+    }
+
+    suspend fun setExternalBackupStatus(status: String) {
+        preferencesDataSource.setExternalBackupStatus(status)
     }
 
     fun exportBackup(passphrase: CharArray? = null): com.mochi.ledger.data.backup.BackupPayload =

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mochi.ledger.data.FileLimits
 import com.mochi.ledger.data.backup.BackupPayload
 import com.mochi.ledger.data.backup.LegacyImportReport
@@ -96,19 +97,15 @@ fun BackupScreen(vm: MochiViewModel, onBack: () -> Unit) {
         }
         autoBackupChecked = true
     }
-    var externalDir by remember {
-        mutableStateOf(context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).getString("external_backup_tree", null))
-    }
-    var externalStatus by remember {
-        mutableStateOf(context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).getString("external_backup_status", null))
-    }
+    val externalDir by vm.externalBackupTree.collectAsStateWithLifecycle()
+    val externalStatus by vm.externalBackupStatus.collectAsStateWithLifecycle()
 
     fun writeExternalBackup(treeUri: Uri) {
         scope.launch {
             busy = true
             error = null
             runCatching {
-                withContext(Dispatchers.IO) {
+                val statusText = withContext(Dispatchers.IO) {
                     val tree = DocumentFile.fromTreeUri(context, treeUri) ?: error("目录不可用")
                     val payload = vm.exportBackup(exportPassword.takeIf { it.isNotBlank() }?.toCharArray())
                     val bytes = payload.json.toByteArray(Charsets.UTF_8)
@@ -127,24 +124,13 @@ fun BackupScreen(vm: MochiViewModel, onBack: () -> Unit) {
                         .filter { it.isFile && it.name?.startsWith("mochi-backup-") == true }
                         .sortedByDescending { it.lastModified() }
                     backups.drop(3).forEach { it.delete() }
-                    context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).edit()
-                        .putString("external_backup_tree", treeUri.toString())
-                        .putString(
-                            "external_backup_status",
-                            "最近成功：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())} · ${bytes.size / 1024} KB",
-                        )
-                        .commit()
+                    "最近成功：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date())} · ${bytes.size / 1024} KB"
                 }
-            }.onSuccess {
-                externalDir = treeUri.toString()
-                externalStatus = context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
-                    .getString("external_backup_status", null)
-            }.onFailure {
-                error = it.message ?: "应用外备份失败"
-                context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).edit()
-                    .putString("external_backup_status", "最近失败：${it.message ?: "写入失败"}")
-                    .commit()
-                externalStatus = "最近失败：${it.message ?: "写入失败"}"
+                vm.updateExternalBackupResult(treeUri.toString(), statusText)
+            }.onFailure { failure ->
+                val message = failure.message ?: "应用外备份失败"
+                error = message
+                vm.setExternalBackupStatus("最近失败：${failure.message ?: "写入失败"}")
             }
             busy = false
         }

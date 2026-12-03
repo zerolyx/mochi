@@ -25,14 +25,15 @@ private fun hasMatchingRefundInBatch(
 ): Boolean {
     val originalTime = row.occurredAt ?: return false
     return allRows.any { refund ->
+        val refundOccurredAt = refund.occurredAt
         refund.normalizedType == EntryType.REFUND &&
             refund.linkedEntryId == row.id &&
             refund.selected &&
             refund.status != ImportStatus.DUPLICATE &&
             refund.normalizedAmountMinor in 1L..row.normalizedAmountMinor &&
-            refund.occurredAt != null && refund.occurredAt >= originalTime &&
+            refundOccurredAt != null && refundOccurredAt >= originalTime &&
             !isProxyPaidRow(refund) &&
-            importSettlementIssue(refund.platformStatus, refund.occurredAt, now) == null
+            importSettlementIssue(refund.platformStatus, refundOccurredAt, now) == null
     }
 }
 
@@ -51,10 +52,13 @@ internal fun importRowSettlementIssue(
     now: Long,
 ): String? = when {
     isProxyPaidRow(row) -> "他人代付交易，不计入本人收支"
-    isClosedImportExpense(row) -> when {
-        row.occurredAt != null && row.occurredAt > now -> "交易时间在当前之后，请核对日期"
-        hasMatchingRefundInBatch(row, allRows, now) -> null
-        else -> CLOSED_IMPORT_REQUIRES_REFUND
+    isClosedImportExpense(row) -> {
+        val rowOccurredAt = row.occurredAt
+        when {
+            rowOccurredAt != null && rowOccurredAt > now -> "交易时间在当前之后，请核对日期"
+            hasMatchingRefundInBatch(row, allRows, now) -> null
+            else -> CLOSED_IMPORT_REQUIRES_REFUND
+        }
     }
     else -> importSettlementIssue(row.platformStatus, row.occurredAt, now)
 }

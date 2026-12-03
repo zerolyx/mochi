@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("build-logic")
     val useChinaMirrors = providers.gradleProperty("useChinaMirrors").orNull?.toBoolean() == true
     repositories {
         if (useChinaMirrors) {
@@ -33,3 +34,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "MochiV3"
 include(":app")
+include(":core:domain")
+include(":core:navigation")
+include(":core:designsystem")
+include(":core:datastore")
+include(":core:database")
+include(":core:ui")

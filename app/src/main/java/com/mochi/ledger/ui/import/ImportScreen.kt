@@ -1571,7 +1571,8 @@ private fun ImportRowCard(
                         }
                     }
                 }
-                if (row.merchant.isNotBlank() && row.categoryId != null) {
+                val rowCategoryId = row.categoryId
+                if (row.merchant.isNotBlank() && rowCategoryId != null) {
                     Text(
                         if (sameMerchantOtherCount > 0) "同步同商户其余 $sameMerchantOtherCount 笔并记住规则" else "记住该商户分类规则",
                         style = MochiType.note.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
@@ -1580,7 +1581,7 @@ private fun ImportRowCard(
                             .padding(top = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(tones.pineSoft)
-                            .clickable { onApplyMerchantCategory(row.categoryId) }
+                            .clickable { onApplyMerchantCategory(rowCategoryId) }
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                     )
                 }
