@@ -3,10 +3,7 @@
   <ManuallySuppressedIssues></ManuallySuppressedIssues>
   <CurrentIssues>
     <ID>ComplexCondition:AssetsScreen.kt$hideZeroBalance &amp;&amp; visibleWalletAndCash.isEmpty() &amp;&amp; visibleBank.isEmpty() &amp;&amp; visibleInvest.isEmpty() &amp;&amp; visibleOther.isEmpty()</ID>
-    <ID>ComplexCondition:EntryScreen.kt$!accountTouched &amp;&amp; editing == null &amp;&amp; initialDraft == null &amp;&amp; type != EntryType.TRANSFER &amp;&amp; usableAccounts.isNotEmpty()</ID>
-    <ID>ComplexCondition:EntryScreen.kt$template.type == EntryType.TRANSFER &amp;&amp; (selectedAccountId == null || selectedCounterId == null || selectedAccountId == selectedCounterId)</ID>
     <ID>ComplexCondition:HealthScreen.kt$ledgerId != null &amp;&amp; accounts.isNotEmpty() &amp;&amp; categories.isNotEmpty() &amp;&amp; scannedLedgerId != ledgerId</ID>
-    <ID>ComplexCondition:MochiApp.kt$leftAt &gt; 0 &amp;&amp; appLock &amp;&amp; AppLockStore.hasPin(view.context) &amp;&amp; SystemClock.elapsedRealtime() - leftAt &gt;= LOCK_AFTER_BACKGROUND_MS</ID>
     <ID>ComplexCondition:RecurringScreen.kt$rule.enabled &amp;&amp; next != null &amp;&amp; key != null &amp;&amp; handledStatus == null</ID>
     <ID>ComplexCondition:RichStatsCharts.kt$!DisplayStyle.maskAmounts &amp;&amp; averageMinor != null &amp;&amp; averageMinor &gt; 0L &amp;&amp; kind == ChartKind.BAR &amp;&amp; metric != StatsMetric.NET &amp;&amp; !axis.isEmpty</ID>
     <ID>ComplexCondition:StatsScreen.kt$!comparePrevious || previousAnalysis == null || data == null || previousAnalysis.buckets.none { it.hasData }</ID>
@@ -20,19 +17,9 @@
     <ID>CyclomaticComplexMethod:AssetsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable private fun AddAccountDialog( vm: MochiViewModel, launch: AddAccountLaunch = AddAccountLaunch(), onDismiss: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:AssetsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable private fun TransferDialog( vm: MochiViewModel, accounts: List&lt;AccountWithBalance&gt;, launch: TransferLaunch = TransferLaunch(), onDismiss: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:BackupScreen.kt$@Composable fun BackupScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:BillDrillScreen.kt$@Composable fun BillDrillScreen( vm: MochiViewModel, drill: StatsDrill, onBack: () -&gt; Unit, onOpenDetail: (String) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:BillsScreen.kt$@Composable private fun BillsMonthCalendarCard( cycleStart: LocalDate, cycleEnd: LocalDate, weekStartMonday: Boolean, daySummaries: Map&lt;DayKey, DaySummary&gt;, selectedDate: LocalDate?, onSelectDate: (LocalDate) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun BillsScreen( vm: MochiViewModel, onBack: () -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onOpenEntry: () -&gt; Unit, onOpenEntryAt: (Long) -&gt; Unit = {}, batchId: String? = null, autoFocusSearch: Boolean = false, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, )</ID>
-    <ID>CyclomaticComplexMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun BillsFilterSheet( filter: BillsFilter, inImportBatch: Boolean, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;com.mochi.ledger.data.AccountEntity&gt;, tags: List&lt;com.mochi.ledger.data.TagEntity&gt; = emptyList(), onApply: (BillsFilter) -&gt; Unit, onReset: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:BudgetScreen.kt$@Composable fun BudgetScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:CategoriesScreen.kt$@Composable fun CategoriesScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:DetailScreen.kt$@Composable fun DetailScreen( vm: MochiViewModel, entryId: String, onBack: () -&gt; Unit, onEdit: (EntryEntity) -&gt; Unit, onCopy: (EntryEntity) -&gt; Unit, onOpenRelated: ((String) -&gt; Unit)? = null, )</ID>
-    <ID>CyclomaticComplexMethod:EntryScreen.kt$@Composable private fun Keypad( compact: Boolean = false, hasOperator: Boolean = false, actionLabel: String = "完成", actionEnabled: Boolean = true, onDigit: (Char) -&gt; Unit, onDot: () -&gt; Unit, onOperator: (Char) -&gt; Unit, onClear: () -&gt; Unit, onBackspace: () -&gt; Unit, onAction: () -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:EntryScreen.kt$@Composable private fun PaymentEditorDialog( totalMinor: Long, accounts: List&lt;AccountEntity&gt;, initial: String, onSave: (String, String?) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:EntryScreen.kt$@Composable private fun SplitEditorDialog( totalMinor: Long, categories: List&lt;CategoryEntity&gt;, initial: String, onSave: (String, String?) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:EntryScreen.kt$@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun EntryScreen( vm: MochiViewModel, initialDraft: QuickDraft? = null, editing: EntryEntity? = null, initialTagIds: List&lt;String&gt; = emptyList(), undoMessage: String? = null, onUndo: () -&gt; Unit = {}, onDismissUndo: () -&gt; Unit = {}, onClose: () -&gt; Unit, onSaved: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:HealthScreen.kt$@Composable fun HealthScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:HomeScreen.kt$@Composable fun HomeScreen( vm: MochiViewModel, onRecord: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenSearch: () -&gt; Unit = onOpenBills, onOpenEntryDraft: (QuickDraft, Boolean) -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, onOpenLedgerManager: () -&gt; Unit, onOpenRecurring: () -&gt; Unit, onOpenImport: () -&gt; Unit, onOpenStats: () -&gt; Unit, onOpenBudget: () -&gt; Unit = {}, quickSavedNonce: Int = 0, )</ID>
     <ID>CyclomaticComplexMethod:ImportParserTest.kt$ImportParserTest$@Test fun auditExternalWechatXlsxIfProvided()</ID>
     <ID>CyclomaticComplexMethod:ImportScreen.kt$@Composable fun ImportScreen(vm: MochiViewModel, onBack: () -&gt; Unit, onOpenBills: (batchId: String) -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:ImportScreen.kt$@Composable private fun PickStage( vm: MochiViewModel, batches: List&lt;ImportBatchEntity&gt;, busy: Boolean, error: String?, onPick: () -&gt; Unit, onUndoBatch: (ImportBatchEntity) -&gt; Unit, onContinueBatch: (ImportBatchEntity) -&gt; Unit = {}, )</ID>
@@ -49,7 +36,6 @@
     <ID>CyclomaticComplexMethod:MeScreen.kt$@Composable fun MeScreen( vm: MochiViewModel, @Suppress("UNUSED_PARAMETER") onOpenAssets: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenImportBatch: (String) -&gt; Unit = {}, onOpenEntry: (String) -&gt; Unit = {}, destination: MeDestination? = null, onDestinationConsumed: () -&gt; Unit = {}, onDestinationClosed: () -&gt; Unit = {}, onSubpageChanged: (Boolean) -&gt; Unit = {}, backEnabled: Boolean = true, )</ID>
     <ID>CyclomaticComplexMethod:MeScreen.kt$@Composable private fun MeRoot(vm: MochiViewModel, open: (MeRoute) -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:MemoryScreen.kt$@Composable fun MemoryScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:MochiApp.kt$@Composable fun MochiRoot( openRecurring: Boolean = false, onOpenedRecurring: () -&gt; Unit = {}, openAssets: Boolean = false, onOpenedAssets: () -&gt; Unit = {}, shortcut: String? = null, onShortcutConsumed: () -&gt; Unit = {}, sharedText: String? = null, onSharedTextConsumed: () -&gt; Unit = {}, vm: MochiViewModel = viewModel(), )</ID>
     <ID>CyclomaticComplexMethod:MochiIconSheetTest.kt$MochiIconSheetTest$private fun renderSheet(name: String, title: String, keys: List&lt;String&gt;, dark: Boolean)</ID>
     <ID>CyclomaticComplexMethod:MochiViewModel.kt$MochiViewModel$fun submitEntryFormSave( operationId: String, draft: NewEntry, editingEntryId: String? = null, undoDraft: QuickDraft? = null, transfer: EntryFormTransfer? = null, excludeFromBudget: Boolean = false, attachments: List&lt;Triple&lt;String, String, ByteArray&gt;&gt; = emptyList(), )</ID>
     <ID>CyclomaticComplexMethod:MochiViewModel.kt$MochiViewModel$suspend fun defaultAccountFor(categoryId: String?, type: String): String?</ID>
@@ -92,14 +78,8 @@
     <ID>LongMethod:AssetsScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun AssetsScreen( vm: MochiViewModel, onOpenDetail: (String) -&gt; Unit = {}, backEnabled: Boolean = true, )</ID>
     <ID>LongMethod:AssetsScreen.kt$@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) @Composable private fun AccountDetail( vm: MochiViewModel, row: AccountWithBalance, onBack: () -&gt; Unit, onTransfer: () -&gt; Unit, onRepay: () -&gt; Unit, onOpenDetail: (String) -&gt; Unit = {}, )</ID>
     <ID>LongMethod:BackupScreen.kt$@Composable fun BackupScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>LongMethod:BillDrillScreen.kt$@Composable fun BillDrillScreen( vm: MochiViewModel, drill: StatsDrill, onBack: () -&gt; Unit, onOpenDetail: (String) -&gt; Unit, )</ID>
-    <ID>LongMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun BillsScreen( vm: MochiViewModel, onBack: () -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onOpenEntry: () -&gt; Unit, onOpenEntryAt: (Long) -&gt; Unit = {}, batchId: String? = null, autoFocusSearch: Boolean = false, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, )</ID>
-    <ID>LongMethod:BillsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun BillsFilterSheet( filter: BillsFilter, inImportBatch: Boolean, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;com.mochi.ledger.data.AccountEntity&gt;, tags: List&lt;com.mochi.ledger.data.TagEntity&gt; = emptyList(), onApply: (BillsFilter) -&gt; Unit, onReset: () -&gt; Unit, )</ID>
     <ID>LongMethod:BudgetScreen.kt$@Composable fun BudgetScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>LongMethod:CategoriesScreen.kt$@Composable fun CategoriesScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
-    <ID>LongMethod:DetailScreen.kt$@Composable fun DetailScreen( vm: MochiViewModel, entryId: String, onBack: () -&gt; Unit, onEdit: (EntryEntity) -&gt; Unit, onCopy: (EntryEntity) -&gt; Unit, onOpenRelated: ((String) -&gt; Unit)? = null, )</ID>
-    <ID>LongMethod:EntryScreen.kt$@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class) @Composable fun EntryScreen( vm: MochiViewModel, initialDraft: QuickDraft? = null, editing: EntryEntity? = null, initialTagIds: List&lt;String&gt; = emptyList(), undoMessage: String? = null, onUndo: () -&gt; Unit = {}, onDismissUndo: () -&gt; Unit = {}, onClose: () -&gt; Unit, onSaved: () -&gt; Unit, )</ID>
-    <ID>LongMethod:HomeScreen.kt$@Composable fun HomeScreen( vm: MochiViewModel, onRecord: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenSearch: () -&gt; Unit = onOpenBills, onOpenEntryDraft: (QuickDraft, Boolean) -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, onOpenLedgerManager: () -&gt; Unit, onOpenRecurring: () -&gt; Unit, onOpenImport: () -&gt; Unit, onOpenStats: () -&gt; Unit, onOpenBudget: () -&gt; Unit = {}, quickSavedNonce: Int = 0, )</ID>
     <ID>LongMethod:ImportScreen.kt$@Composable fun ImportScreen(vm: MochiViewModel, onBack: () -&gt; Unit, onOpenBills: (batchId: String) -&gt; Unit)</ID>
     <ID>LongMethod:ImportScreen.kt$@Composable private fun PickStage( vm: MochiViewModel, batches: List&lt;ImportBatchEntity&gt;, busy: Boolean, error: String?, onPick: () -&gt; Unit, onUndoBatch: (ImportBatchEntity) -&gt; Unit, onContinueBatch: (ImportBatchEntity) -&gt; Unit = {}, )</ID>
     <ID>LongMethod:ImportScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun ImportRowCard( row: ImportRowEntity, allRows: List&lt;ImportRowEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountWithBalance&gt;, sameMerchantOtherCount: Int, expanded: Boolean, onToggle: () -&gt; Unit, onEdit: () -&gt; Unit, onSetType: (String) -&gt; Unit, onSetCategory: (String?) -&gt; Unit, onApplyMerchantCategory: (String) -&gt; Unit, onSetAccount: (String?, String?) -&gt; Unit, onSetAmount: (String) -&gt; Unit, onSetDate: (String) -&gt; Unit, onLinkRefund: () -&gt; Unit = {}, )</ID>
@@ -108,7 +88,6 @@
     <ID>LongMethod:LedgersScreen.kt$@Composable fun LedgersScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>LongMethod:LoanScreen.kt$@Composable fun LoanScreen(vm: MochiViewModel, onBack: () -&gt; Unit, onOpenEntry: (String) -&gt; Unit = {})</ID>
     <ID>LongMethod:MeScreen.kt$@Composable private fun MeRoot(vm: MochiViewModel, open: (MeRoute) -&gt; Unit)</ID>
-    <ID>LongMethod:MochiApp.kt$@Composable fun MochiRoot( openRecurring: Boolean = false, onOpenedRecurring: () -&gt; Unit = {}, openAssets: Boolean = false, onOpenedAssets: () -&gt; Unit = {}, shortcut: String? = null, onShortcutConsumed: () -&gt; Unit = {}, sharedText: String? = null, onSharedTextConsumed: () -&gt; Unit = {}, vm: MochiViewModel = viewModel(), )</ID>
     <ID>LongMethod:MochiScreenshotTest.kt$MochiScreenshotTest$@Test fun captureHomeStatsAssetsAndEntry()</ID>
     <ID>LongMethod:OcrScreen.kt$@Composable fun OcrScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>LongMethod:RecurringScreen.kt$@Composable fun RecurringScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
@@ -129,7 +108,6 @@
     <ID>LongMethod:TemplatesScreen.kt$@Composable private fun TemplateEditorDialog( initial: EntryTemplate?, allCategories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountEntity&gt;, submitting: Boolean, submitError: String?, onDismiss: () -&gt; Unit, onSave: (EntryTemplate) -&gt; Unit, )</ID>
     <ID>LongMethod:TrashScreen.kt$@Composable fun TrashScreen(vm: MochiViewModel, onBack: () -&gt; Unit)</ID>
     <ID>LongParameterList:AssetsScreen.kt$( liabilityRows: List&lt;AccountWithBalance&gt;, creditDebtMinor: Long, installmentRemainingMinor: Long, activeInstallmentCount: Int, receivableMinor: Long, payableMinor: Long, creditCycles: Map&lt;String, MochiRepository.CreditCardCycle&gt; = emptyMap(), creditLimits: Map&lt;String, Long&gt; = emptyMap(), onOpenAccount: (AccountWithBalance) -&gt; Unit, onRepay: (AccountWithBalance) -&gt; Unit, onAddCredit: () -&gt; Unit, onOpenInstallments: () -&gt; Unit, onOpenLoans: () -&gt; Unit, onOpenSavings: () -&gt; Unit, )</ID>
-    <ID>LongParameterList:HomeScreen.kt$( vm: MochiViewModel, onRecord: () -&gt; Unit, onOpenBills: () -&gt; Unit, onOpenSearch: () -&gt; Unit = onOpenBills, onOpenEntryDraft: (QuickDraft, Boolean) -&gt; Unit, onOpenDetail: (String) -&gt; Unit, onEditEntry: (String) -&gt; Unit = onOpenDetail, onDuplicateEntry: (EntryEntity) -&gt; Unit = {}, onOpenLedgerManager: () -&gt; Unit, onOpenRecurring: () -&gt; Unit, onOpenImport: () -&gt; Unit, onOpenStats: () -&gt; Unit, onOpenBudget: () -&gt; Unit = {}, quickSavedNonce: Int = 0, )</ID>
     <ID>LongParameterList:ImportScreen.kt$( plan: ImportPlan, rows: List&lt;ImportRowEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountWithBalance&gt;, filter: String, query: String, page: Int, editId: String?, busy: Boolean, error: String?, recordWithdrawalFees: Boolean, onToggleRecordFees: () -&gt; Unit, onQuickCreateChannel: (UnmatchedChannelSuggestion) -&gt; Unit, onFilter: (String) -&gt; Unit, onQuery: (String) -&gt; Unit, onPage: (Int) -&gt; Unit, onEdit: (ImportRowEntity) -&gt; Unit, onToggle: (ImportRowEntity) -&gt; Unit, onSetType: (ImportRowEntity, String) -&gt; Unit, onSetCategory: (ImportRowEntity, String?) -&gt; Unit, onApplyMerchantCategory: (ImportRowEntity, String) -&gt; Unit, onSetAccount: (ImportRowEntity, String?, String?) -&gt; Unit, onSetAmount: (ImportRowEntity, String) -&gt; Unit, onSetDate: (ImportRowEntity, String) -&gt; Unit, onLinkRefund: (ImportRowEntity) -&gt; Unit = {}, onSelectAll: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onSelectNone: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onInvert: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onBulkType: (String, List&lt;ImportRowEntity&gt;) -&gt; Unit, onOpenBulkCategory: (List&lt;ImportRowEntity&gt;) -&gt; Unit, onOpenChannelMap: () -&gt; Unit, onCommit: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>LongParameterList:ImportScreen.kt$( row: ImportRowEntity, allRows: List&lt;ImportRowEntity&gt;, categories: List&lt;CategoryEntity&gt;, accounts: List&lt;AccountWithBalance&gt;, sameMerchantOtherCount: Int, expanded: Boolean, onToggle: () -&gt; Unit, onEdit: () -&gt; Unit, onSetType: (String) -&gt; Unit, onSetCategory: (String?) -&gt; Unit, onApplyMerchantCategory: (String) -&gt; Unit, onSetAccount: (String?, String?) -&gt; Unit, onSetAmount: (String) -&gt; Unit, onSetDate: (String) -&gt; Unit, onLinkRefund: () -&gt; Unit = {}, )</ID>
     <ID>LongParameterList:MochiViewModel.kt$MochiViewModel$( name: String, type: String, amountMinor: Long, categoryId: String?, accountId: String?, frequency: String, startDate: LocalDate, dayOfMonth: Int, endDate: LocalDate?, reminderDaysBefore: Int, intervalUnit: String = "month", intervalCount: Int = 1, autoPost: Boolean = false, )</ID>
@@ -140,7 +118,6 @@
     <ID>LongParameterList:StatsTrendSection.kt$( data: StatsResult, metric: StatsMetric, trendMode: TrendViewMode, onChangeTrendMode: (TrendViewMode) -&gt; Unit, comparePrevious: Boolean, onToggleCompare: () -&gt; Unit, previousPoints: List&lt;V22TrendPoint&gt;, pacingSeries: List&lt;PacingPoint&gt;, selectedIndex: Int, onSelect: (Int) -&gt; Unit, onDrill: () -&gt; Unit, onAllEntries: () -&gt; Unit, )</ID>
     <ID>LoopWithTooManyJumpStatements:RecurringReminderWorker.kt$RecurringReminderWorker$for</ID>
     <ID>LoopWithTooManyJumpStatements:RichStatsCharts.kt$while</ID>
-    <ID>MatchingDeclarationName:MochiApp.kt$MainTab</ID>
     <ID>MaxLineLength:AssetsScreen.kt$"${activePoint.first.monthValue}月${activePoint.first.dayOfMonth}日 · ${Money.formatMinor(activePoint.second)}"</ID>
     <ID>MaxLineLength:AssetsScreen.kt$"当前余额 = 期初余额 ${Money.formatMinor(row.account.openingBalanceMinor)} + 已确认资金流水合计 ${Money.formatMinor(row.balanceMinor - row.account.openingBalanceMinor)}。"</ID>
     <ID>MaxLineLength:AssetsScreen.kt$"本期消费 ${Money.formatMinor(c.spentMinor)} · 上期账单 ${Money.formatMinor(c.previousStatementMinor)} · 待还 ${Money.formatMinor(c.balanceMinor)}"</ID>
@@ -156,33 +133,16 @@
     <ID>MaxLineLength:AssetsScreen.kt$androidx.compose.foundation.layout</ID>
     <ID>MaxLineLength:AssetsScreen.kt$entry.type in setOf(EntryType.TRANSFER, EntryType.LOAN_REPAY) &amp;&amp; entry.counterAccountId == row.account.id -&gt; tones.pine</ID>
     <ID>MaxLineLength:AssetsScreen.kt$if</ID>
-    <ID>MaxLineLength:BillDrillScreen.kt$.</ID>
-    <ID>MaxLineLength:BillDrillScreen.kt$val</ID>
-    <ID>MaxLineLength:BillsScreen.kt$!filter.allTime &amp;&amp; filter.query.isNotBlank() &amp;&amp; selectedBatchId == null -&gt; filter = filter.copy(allTime = true)</ID>
-    <ID>MaxLineLength:BillsScreen.kt$"周期 ${cycleStart.format(DateTimeFormatter.ofPattern("M.d"))}–${cycleEnd.format(DateTimeFormatter.ofPattern("M.d"))}，将记在 ${safeDate.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))}。"</ID>
-    <ID>MaxLineLength:BillsScreen.kt$Pill("当前月", !filter.allTime, { filter = filter.copy(allTime = false, startDate = null, endDate = null) }, small = true)</ID>
-    <ID>MaxLineLength:BillsScreen.kt$Row</ID>
-    <ID>MaxLineLength:BillsScreen.kt$Text</ID>
-    <ID>MaxLineLength:BillsScreen.kt$Text("成功 ${outcome.changed} 笔 · 跳过 ${outcome.skipped} 笔 · 失败 ${outcome.failed} 笔", style = MochiType.body.copy(fontSize = 13.sp), color = tones.ink)</ID>
-    <ID>MaxLineLength:BillsScreen.kt$style = MochiType.small.copy(fontWeight = if (sortOrder == key) FontWeight.SemiBold else FontWeight.Normal)</ID>
     <ID>MaxLineLength:BudgetScreen.kt$if (used &gt; limit) "超支 ${Money.formatMinor(used - limit)} · $percent%" else "剩余 ${Money.formatMinor(limit - used)} · $percent%"</ID>
     <ID>MaxLineLength:BudgetScreen.kt$mutableStateOf(editing?.categoryId ?: presetCategoryId ?: parents.firstOrNull { !byCategoryContains(categoryBudgets, it.id) }?.id)</ID>
     <ID>MaxLineLength:BudgetScreen.kt$style = MochiType.small.copy(fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)</ID>
     <ID>MaxLineLength:CategoriesScreen.kt$style = MochiType.small.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium)</ID>
-    <ID>MaxLineLength:DetailScreen.kt$"${categories.firstOrNull { c -&gt; c.id == it.categoryId }?.name ?: "未分类"} ${Money.formatMinor(it.amountMinor)}"</ID>
-    <ID>MaxLineLength:DetailScreen.kt$"${current.primaryAccountId?.let { accounts[it]?.name } ?: "—"} → ${current.counterAccountId?.let { accounts[it]?.name } ?: "—"}"</ID>
-    <ID>MaxLineLength:DetailScreen.kt$"汇率 ${java.math.BigDecimal(current.counterRateMicros).movePointLeft(6).stripTrailingZeros().toPlainString()}"</ID>
-    <ID>MaxLineLength:DetailScreen.kt$DropdownMenuItem(text = { Text("删除", color = tones.coral) }, onClick = { showActions = false; showDelete = true })</ID>
-    <ID>MaxLineLength:DetailScreen.kt$Text("标签", style = MochiType.small.copy(fontSize = 11.sp), color = tones.muted, modifier = Modifier.width(64.dp))</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e1", amountMinor = 3500, categoryId = "cat-food-drink", accountId = "acc-old", merchant = "星巴克咖啡", occurredAt = now - 1000)</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e1", amountMinor = 950, categoryId = "cat-food-breakfast", accountId = "acc-wx", merchant = "包子铺", note = "早餐", occurredAt = now - 5000)</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e2", amountMinor = 1200, categoryId = "cat-food-lunch", accountId = "acc-wx", merchant = "食堂", note = "加了一个鸡蛋", occurredAt = now - 500)</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e2", amountMinor = 2500, categoryId = "cat-food-lunch", accountId = "acc-cash", merchant = "沙县小吃", occurredAt = now - 1000)</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e3", amountMinor = 3200, categoryId = "cat-food-drink", merchant = "星巴克", accountId = "acc-bank", occurredAt = now - 3000)</ID>
     <ID>MaxLineLength:EntryMemoryMatcherTest.kt$EntryMemoryMatcherTest$entry("e4", type = EntryType.INCOME, amountMinor = 500000, categoryId = "cat-salary-base", merchant = "发薪", occurredAt = now - 500)</ID>
-    <ID>MaxLineLength:EntryScreen.kt$"${Money.formatMinor(template.amountMinor)} · ${if (template.ledgerId.isBlank()) "通用模板" else "当前账本模板"}\n选择填入表单核对，或直接记入。"</ID>
-    <ID>MaxLineLength:EntryScreen.kt$EntryFormState$var counterTouched by mutableStateOf(editing?.counterAccountId != null || initialDraft?.counterTouched == true || initialDraft?.counterAccountId != null)</ID>
-    <ID>MaxLineLength:EntryScreen.kt$MochiGlyph(if (continuous) "check" else "replay", if (continuous) tones.pine else tones.muted, Modifier.size(12.dp), 1.8f)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e$idx", "l1", EntryType.EXPENSE, 1_500, "cat-food-lunch", "acc-wx", null, ts(idx.coerceAtMost(8), 5), true, "凯路创新", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e-dinner", "l1", EntryType.EXPENSE, 14_000, "cat-food-lunch", "acc-wx", null, ts(9, 10, 18), true, "火锅店", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$EntryEntity("e-tuition", "l1", EntryType.EXPENSE, 731_000, "cat-edu-tuition", "acc-wx", null, ts(8, 23), true, "岭南师范学院", "平台缴费", EntrySource.IMPORT, createdAt = now, updatedAt = now)</ID>
@@ -211,15 +171,6 @@
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$val lunch = EntryEntity("e1", "l1", EntryType.EXPENSE, 3_600, "cat-food-lunch", "acc-wx", null, t, true, "小馆", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$val lunch = EntryEntity("e3", "l1", EntryType.EXPENSE, 4_000, "cat-food-lunch", "acc-wx", null, t, true, "小馆", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)</ID>
     <ID>MaxLineLength:FinancialAnalyticsTest.kt$FinancialAnalyticsTest$val rent = EntryEntity("e1", "l1", EntryType.EXPENSE, 200_000, "cat-home-rent", "acc-wx", null, t, true, "房东", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)</ID>
-    <ID>MaxLineLength:HomeScreen.kt$DropdownMenuItem(text = { Text("新建账本", style = MochiType.body) }, onClick = { quickMenu = false; showCreateLedger = true })</ID>
-    <ID>MaxLineLength:HomeScreen.kt$SummaryMetric("日均", Money.formatMinor(totals.effectiveExpenseMinor / vm.elapsedDaysInMonth(month).coerceAtLeast(1)), Modifier.weight(1f).padding(start = 14.dp))</ID>
-    <ID>MaxLineLength:HomeScreen.kt$SummaryMetricLine("日均", Money.formatMinor(totals.effectiveExpenseMinor / vm.elapsedDaysInMonth(month).coerceAtLeast(1)))</ID>
-    <ID>MaxLineLength:HomeScreen.kt$Text("$label ${Money.formatMinor(days.sumOf { it.second })}", style = MochiType.small.copy(fontSize = 10.sp), color = tones.muted, maxLines = 1)</ID>
-    <ID>MaxLineLength:HomeScreen.kt$Text("${first.rule.name} · ${dueLabel(first.dueDate)}${first.rule.accountId?.let { " · ${accountNameById[it]}" } ?: ""}", style = MochiType.small.copy(fontSize = 10.sp), color = tones.muted, maxLines = 1)</ID>
-    <ID>MaxLineLength:HomeScreen.kt$Text("固定开销 · ${upcoming.size} 笔待扣 ${Money.formatMinor(total)}", style = MochiType.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), color = tones.ink, maxLines = 1)</ID>
-    <ID>MaxLineLength:HomeScreen.kt$Text(quickHint, style = MochiType.small.copy(fontSize = 10.5.sp), color = tones.coral, modifier = Modifier.padding(start = 8.dp, top = 4.dp))</ID>
-    <ID>MaxLineLength:HomeScreen.kt$if (share &gt; 0f) Box(Modifier.fillMaxWidth(share).height(5.dp).clip(RoundedCornerShape(4.dp)).background(tone.fg.copy(alpha = .78f)))</ID>
-    <ID>MaxLineLength:HomeScreen.kt$modifier = Modifier.clip(RoundedCornerShape(7.dp)).clickable { onOpenStats() }.padding(start = 7.dp, top = 4.dp, bottom = 4.dp)</ID>
     <ID>MaxLineLength:ImportParserTest.kt$ImportParserTest$"expOtherRows=$expOtherRows/${expenses.size} (${if (expenses.isNotEmpty()) "%.1f".format(expOtherRows * 100.0 / expenses.size) else "0.0"}%) "</ID>
     <ID>MaxLineLength:ImportParserTest.kt$ImportParserTest$"expSubRows=$expSubRows/${expenses.size} (${if (expenses.isNotEmpty()) "%.1f".format(expSubRows * 100.0 / expenses.size) else "0.0"}%) "</ID>
     <ID>MaxLineLength:ImportParserTest.kt$ImportParserTest$"refundLinked=${linkedRefunds.size}/${refunds.size} (${if (refunds.isNotEmpty()) "%.1f".format(linkedRefundAmt * 100.0 / refundTotalAmt) else "100.0"}% amt) "</ID>
@@ -275,10 +226,6 @@
     <ID>MaxLineLength:LoanScreen.kt$MochiTextField(principal, { principal = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "本次本金", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:LoanScreen.kt$MochiTextField(principal, { principal = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "本金", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:LoanScreen.kt$androidx.compose.foundation.layout</ID>
-    <ID>MaxLineLength:MochiApp.kt$&lt;no name provided&gt;$if</ID>
-    <ID>MaxLineLength:MochiApp.kt$&lt;no name provided&gt;$override</ID>
-    <ID>MaxLineLength:MochiApp.kt$Text("输入 PIN 解锁账本", style = MochiType.small, color = tones.muted, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))</ID>
-    <ID>MaxLineLength:MochiApp.kt$onDuplicateEntry = { entry -&gt; entryRequest = EntryRequest(draft = entry.toDuplicateDraft()) }</ID>
     <ID>MaxLineLength:RecurringScreen.kt$MochiTextField(amount, { amount = it.filter { c -&gt; c.isDigit() || c == '.' } }, label = "每次金额", placeholder = "0.00", keyboardType = KeyboardType.Decimal)</ID>
     <ID>MaxLineLength:RecurringScreen.kt$MochiTextField(intervalCount, { intervalCount = it.filter { c -&gt; c.isDigit() }.take(3) }, label = "间隔数 N（1–200）", keyboardType = KeyboardType.Number)</ID>
     <ID>MaxLineLength:ReimbursementScreen.kt$"${statusLabel(claim.status)} · 申请 ${Money.formatMinor(claim.amountMinor)} · 已到账 ${Money.formatMinor(claim.receivedMinor)}"</ID>
@@ -321,12 +268,9 @@
     <ID>TooGenericExceptionCaught:HealthScreen.kt$failure: Exception</ID>
     <ID>TooGenericExceptionCaught:MochiViewModel.kt$MochiViewModel$failure: Throwable</ID>
     <ID>TooGenericExceptionCaught:StatsScreen.kt$failure: Exception</ID>
-    <ID>UnusedParameter:DetailScreen.kt$iconKey: String? = null</ID>
     <ID>UnusedParameter:ImportScreen.kt$vm: MochiViewModel</ID>
     <ID>UnusedParameter:StatsBehaviorSection.kt$dateOf: (Long) -&gt; LocalDate</ID>
     <ID>UnusedParameter:StatsCategorySection.kt$dateOf: (Long) -&gt; LocalDate</ID>
-    <ID>UnusedPrivateMember:EntryScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun CategoryTile( category: CategoryEntity, selected: Boolean, onClick: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
-    <ID>UnusedPrivateMember:EntryScreen.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun RecentEntryCopyRow( entries: List&lt;EntryEntity&gt;, categories: List&lt;CategoryEntity&gt;, onCopy: (EntryEntity) -&gt; Unit, )</ID>
     <ID>UnusedPrivateProperty:MeScreen.kt$val healthTone = categoryTone("cat-health", null, null, tones)</ID>
     <ID>UnusedPrivateProperty:MeScreen.kt$val pendingLoanCount = loans.count { it.loan.status == "open" }</ID>
   </CurrentIssues>

@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-xxhdpi")
 class MeScreenRoutingTest {
     @get:Rule
     val rule = createComposeRule()
@@ -98,7 +98,7 @@ class MeScreenRoutingTest {
     }
 
     @Test
-    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-xxhdpi")
     fun managementReturnsFromFeatureToItsModuleAtLargeFont() {
         rule.setContent {
             val density = LocalDensity.current.density

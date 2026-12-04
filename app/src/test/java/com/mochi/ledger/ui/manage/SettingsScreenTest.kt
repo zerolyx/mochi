@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w800dp-h1280dp")
+@Config(sdk = [35], qualifiers = "zh-rCN-w800dp-h1280dp")
 class SettingsScreenTest {
     @get:Rule
     val rule = createComposeRule()

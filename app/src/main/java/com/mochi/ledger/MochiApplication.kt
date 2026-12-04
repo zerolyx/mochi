@@ -9,6 +9,7 @@ import com.mochi.ledger.data.LegacyPrefsMigrator
 import com.mochi.ledger.data.MochiDatabase
 import com.mochi.ledger.data.MochiDatabaseHolder
 import com.mochi.ledger.data.MochiRepository
+import com.mochi.ledger.data.MochiSessionState
 import com.mochi.ledger.domain.suspendRunCatching
 import com.mochi.ledger.notification.RecurringNotifications
 import dagger.hilt.android.HiltAndroidApp
@@ -31,6 +32,9 @@ class MochiApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var legacyPrefsMigrator: LegacyPrefsMigrator
+
+    @Inject
+    lateinit var sessionState: MochiSessionState
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var repo: MochiRepository? = null
@@ -62,5 +66,8 @@ class MochiApplication : Application(), Configuration.Provider {
     fun resetDatabaseForTests() {
         databaseHolder.resetForTests()
         repo = null
+        if (::sessionState.isInitialized) {
+            sessionState.resetForTests()
+        }
     }
 }

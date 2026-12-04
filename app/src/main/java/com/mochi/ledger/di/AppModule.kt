@@ -1,11 +1,15 @@
 package com.mochi.ledger.di
 
+import android.content.Context
+import com.mochi.ledger.data.WidgetRefresher
 import com.mochi.ledger.domain.CoroutineDispatchers
 import com.mochi.ledger.domain.MochiClock
 import com.mochi.ledger.domain.SystemMochiClock
+import com.mochi.ledger.widget.MochiWidgetProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -25,4 +29,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideClock(): MochiClock = SystemMochiClock
+
+    @Provides
+    @Singleton
+    fun provideWidgetRefresher(@ApplicationContext context: Context): WidgetRefresher =
+        WidgetRefresher { runCatching { MochiWidgetProvider.refresh(context) } }
 }

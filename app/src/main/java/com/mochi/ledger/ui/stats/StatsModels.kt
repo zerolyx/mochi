@@ -33,28 +33,7 @@ internal enum class StatsLens(val label: String) {
     ATTRIBUTION("商户与周期"),
 }
 
-data class StatsDrill(
-    val start: LocalDate,
-    val endInclusive: LocalDate,
-    val categoryId: String? = null,
-    val merchant: String? = null,
-    val accountId: String? = null,
-    val source: String? = null,
-    val type: String? = null,
-    val contributionDimension: String? = null,
-    val contributionKey: String? = null,
-    val uncategorizedOnly: Boolean = false,
-    val refundWindowStart: LocalDate? = null,
-    val refundWindowEndInclusive: LocalDate? = null,
-    val amountMinMinor: Long? = null,
-    val amountMaxMinor: Long? = null,
-    /** 分类下钻时是否包含子分类；父级汇总下钻默认包含。 */
-    val includeChildren: Boolean = true,
-    val excludeFixed: Boolean = false,
-    val excludedOutlierExpenseIds: Set<String> = emptySet(),
-    val categoryScopeIds: Set<String>? = null,
-    val includeEntryIds: Set<String>? = null,
-)
+typealias StatsDrill = com.mochi.ledger.core.navigation.StatsDrill
 
 data class StatsFilter(
     val type: String = "all",

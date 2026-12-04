@@ -32,7 +32,7 @@ import java.io.FileOutputStream
 @Category(ScreenshotTest::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "zh-rCN-w360dp-h800dp-xxhdpi")
 class MochiCompactScreenshotTest {
     @get:Rule(order = 0)
     val databaseReset = object : TestRule {

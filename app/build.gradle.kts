@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.mochi.android.hilt)
     alias(libs.plugins.detekt)
 }
@@ -130,6 +131,9 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:data"))
     implementation(project(":core:ui"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:entry"))
+    implementation(project(":feature:bills"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
@@ -153,6 +157,8 @@ dependencies {
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

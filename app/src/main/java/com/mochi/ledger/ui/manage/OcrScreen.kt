@@ -46,7 +46,9 @@ import com.mochi.ledger.ui.components.MochiCard
 import com.mochi.ledger.ui.components.MochiTextField
 import com.mochi.ledger.ui.components.MochiTopBar
 import com.mochi.ledger.ui.components.SectionHead
-import com.mochi.ledger.ui.entry.EntryScreen
+import com.mochi.ledger.feature.entry.EntryCallbacks
+import com.mochi.ledger.feature.entry.EntryRoute
+import com.mochi.ledger.feature.entry.EntryRouteInput
 import com.mochi.ledger.ui.theme.LocalTones
 import com.mochi.ledger.ui.theme.MochiType
 import com.mochi.ledger.ui.theme.categoryTone
@@ -68,11 +70,12 @@ fun OcrScreen(vm: MochiViewModel, onBack: () -> Unit) {
     var confirmed by remember { mutableStateOf<QuickDraft?>(null) }
 
     if (confirmed != null) {
-        EntryScreen(
-            vm = vm,
-            initialDraft = confirmed,
-            onClose = { confirmed = null },
-            onSaved = { confirmed = null; onBack() },
+        EntryRoute(
+            input = EntryRouteInput(initialDraft = confirmed),
+            callbacks = EntryCallbacks(
+                onClose = { confirmed = null },
+                onSaved = { confirmed = null; onBack() },
+            ),
         )
         return
     }

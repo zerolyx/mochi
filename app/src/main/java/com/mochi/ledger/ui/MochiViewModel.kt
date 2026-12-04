@@ -11,11 +11,18 @@ import com.mochi.ledger.MochiApplication
 import com.mochi.ledger.data.AccountWithBalance
 import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryEntity
+import com.mochi.ledger.data.EntryFormSaveStatus
+import com.mochi.ledger.data.EntryFormTransfer
 import com.mochi.ledger.data.EntryType
+import com.mochi.ledger.data.EntryUndoPrompt
 import com.mochi.ledger.data.LedgerEntity
 import com.mochi.ledger.data.MochiRepository
+import com.mochi.ledger.data.MonthEntriesSnapshot
+import com.mochi.ledger.data.MonthTotals
 import com.mochi.ledger.data.TagEntity
+import com.mochi.ledger.data.TrashUndoPrompt
 import com.mochi.ledger.data.UpcomingBill
+import com.mochi.ledger.data.monthTotalsFor
 import com.mochi.ledger.domain.Money
 import com.mochi.ledger.domain.NewEntry
 import com.mochi.ledger.domain.QuickDraft
@@ -46,32 +53,10 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-data class MonthTotals(
-    val expenseMinor: Long = 0,
-    val incomeMinor: Long = 0,
-    val refundMinor: Long = 0,
-) {
-    val netMinor: Long get() = incomeMinor - (expenseMinor - refundMinor).coerceAtLeast(0)
-    val effectiveExpenseMinor: Long get() = (expenseMinor - refundMinor).coerceAtLeast(0)
-}
-
-/** 首页月份标题、流水与汇总必须来自同一个账本/月查询结果。 */
-data class MonthEntriesSnapshot(
-    val ledgerId: String?,
-    val month: YearMonth,
-    val entries: List<EntryEntity>,
-    val totals: MonthTotals,
-)
-
-private fun monthTotalsFor(entries: List<EntryEntity>): MonthTotals {
-    val expense = entries.asSequence().filter { it.type == EntryType.EXPENSE }.sumOf { it.amountMinor }
-    val income = entries.asSequence().filter { it.type == EntryType.INCOME }.sumOf { it.amountMinor }
-    val expenseIds = entries.asSequence().filter { it.type == EntryType.EXPENSE }.map { it.id }.toSet()
-    val refund = entries.asSequence()
-        .filter { it.type == EntryType.REFUND && it.linkedEntryId in expenseIds }
-        .sumOf { it.amountMinor }
-    return MonthTotals(expense, income, refund)
-}
+typealias MonthTotals = com.mochi.ledger.data.MonthTotals
+typealias MonthEntriesSnapshot = com.mochi.ledger.data.MonthEntriesSnapshot
+typealias EntryFormSaveStatus = com.mochi.ledger.data.EntryFormSaveStatus
+typealias EntryFormTransfer = com.mochi.ledger.data.EntryFormTransfer
 
 data class StatsSnapshot(
     val window: StatsWindow,
@@ -106,18 +91,6 @@ data class CachedStatsAnalysis(
     val result: StatsResult,
 )
 
-data class EntryFormSaveStatus(
-    val inProgress: Boolean,
-    val succeeded: Boolean? = null,
-    val message: String? = null,
-)
-
-data class EntryFormTransfer(
-    val fromAccountId: String,
-    val toAccountId: String,
-    val feeMinor: Long,
-)
-
 data class LedgerOverviewStats(
     val entryCount: Int = 0,
     val activeDays: Int = 0,
@@ -135,7 +108,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     private val database = (application as MochiApplication).database
     private val repo = (application as MochiApplication).repository
     private val preferencesDataSource = (application as MochiApplication).preferencesDataSource
-    private val prefs = application.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
+    private val sessionState = (application as MochiApplication).sessionState
     private val zone = ZoneId.systemDefault()
     // 单条有界缓存：内容严格相等才命中，避免切 Tab 后重复跑聚合；源查询仍会重新确认数据。
     private var lastStatsAnalysis: Pair<StatsAnalysisCacheKey, CachedStatsAnalysis>? = null
@@ -143,27 +116,18 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     val ledgers: StateFlow<List<LedgerEntity>> = repo.observeLedgers()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _selectedLedgerId = MutableStateFlow<String?>(null)
-    val selectedLedgerId: StateFlow<String?> = _selectedLedgerId.asStateFlow()
+    val selectedLedgerId: StateFlow<String?> = sessionState.selectedLedgerId
 
     private val _entryFormSaveStatuses = MutableStateFlow<Map<String, EntryFormSaveStatus>>(emptyMap())
     val entryFormSaveStatuses: StateFlow<Map<String, EntryFormSaveStatus>> = _entryFormSaveStatuses.asStateFlow()
 
-    val selectedLedger: StateFlow<LedgerEntity?> = combine(ledgers, _selectedLedgerId) { list, id ->
+    val selectedLedger: StateFlow<LedgerEntity?> = combine(ledgers, selectedLedgerId) { list, id ->
         list.firstOrNull { it.id == id } ?: list.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private val initialMonthStartDay = prefs.getInt(KEY_MONTH_START_DAY, 1).coerceIn(1, 28)
-    private val _monthStartDay = MutableStateFlow(initialMonthStartDay)
-    val monthStartDay: StateFlow<Int> = _monthStartDay.asStateFlow()
-
-    private val _weekStartMonday = MutableStateFlow(prefs.getBoolean(KEY_WEEK_START_MONDAY, true))
-    val weekStartMonday: StateFlow<Boolean> = _weekStartMonday.asStateFlow()
-
-    private val _month = MutableStateFlow(
-        com.mochi.ledger.domain.BillingCycle.currentBillingMonth(LocalDate.now(), initialMonthStartDay),
-    )
-    val month: StateFlow<YearMonth> = _month.asStateFlow()
+    val monthStartDay: StateFlow<Int> = sessionState.monthStartDay
+    val weekStartMonday: StateFlow<Boolean> = sessionState.weekStartMonday
+    val month: StateFlow<YearMonth> = sessionState.month
 
     val accounts: StateFlow<List<AccountWithBalance>> = repo.observeAccounts()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -171,7 +135,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     val categories: StateFlow<List<CategoryEntity>> = repo.observeCategories()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val tags: StateFlow<List<TagEntity>> = _selectedLedgerId
+    val tags: StateFlow<List<TagEntity>> = selectedLedgerId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeTags(id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -183,11 +147,11 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val monthBounds: Flow<MonthBounds> =
-        combine(_selectedLedgerId, _month, _monthStartDay) { id, month, startDay ->
-            val (start, endInclusive) = com.mochi.ledger.domain.BillingCycle.monthRange(month, startDay)
+        combine(selectedLedgerId, month, monthStartDay) { id, m, startDay ->
+            val (start, endInclusive) = com.mochi.ledger.domain.BillingCycle.monthRange(m, startDay)
             MonthBounds(
                 ledgerId = id,
-                month = month,
+                month = m,
                 startMillis = start.atStartOfDay(zone).toInstant().toEpochMilli(),
                 endExclusiveMillis = endInclusive.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
             )
@@ -289,7 +253,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    val recentEntries: StateFlow<List<EntryEntity>> = _selectedLedgerId.flatMapLatest { id ->
+    val recentEntries: StateFlow<List<EntryEntity>> = selectedLedgerId.flatMapLatest { id ->
         if (id == null) flowOf(emptyList()) else repo.observeRecentEntries(listOf(id), 5)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -306,11 +270,10 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     private val _liabilityTotalMinor = MutableStateFlow(0L)
     val liabilityTotalMinor: StateFlow<Long> = _liabilityTotalMinor.asStateFlow()
 
-    private val _statsRevision = MutableStateFlow(0)
-    val statsRevision: StateFlow<Int> = _statsRevision.asStateFlow()
+    val statsRevision: StateFlow<Int> = sessionState.statsRevision
 
     private fun invalidateStats() {
-        _statsRevision.update { it + 1 }
+        sessionState.invalidateStats()
     }
 
     fun cachedStatsAnalysis(key: StatsAnalysisCacheKey): CachedStatsAnalysis? = synchronized(this) {
@@ -323,63 +286,20 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _themeMode = MutableStateFlow(prefs.getInt(KEY_THEME_MODE, THEME_SYSTEM))
-    val themeMode: StateFlow<Int> = _themeMode.asStateFlow()
-
-    private val _showDecimals = MutableStateFlow(prefs.getBoolean(KEY_AMOUNT_DECIMALS, true))
-    val showDecimals: StateFlow<Boolean> = _showDecimals.asStateFlow()
-
-    private val _isoDates = MutableStateFlow(prefs.getBoolean(KEY_ISO_DATES, false))
-    val isoDates: StateFlow<Boolean> = _isoDates.asStateFlow()
-
-    private val _maskAmounts = MutableStateFlow(prefs.getBoolean(KEY_MASK_AMOUNTS, false))
-    val maskAmounts: StateFlow<Boolean> = _maskAmounts.asStateFlow()
-
-    private val _appLock = MutableStateFlow(prefs.getBoolean(KEY_APP_LOCK, false))
-    val appLock: StateFlow<Boolean> = _appLock.asStateFlow()
-
-    private val _defaultAccountId = MutableStateFlow(prefs.getString(KEY_DEFAULT_ACCOUNT_ID, null))
-    val defaultAccountId: StateFlow<String?> = _defaultAccountId.asStateFlow()
-
-    private val _continuousEntry = MutableStateFlow(prefs.getBoolean(KEY_CONTINUOUS_ENTRY, false))
-    val continuousEntry: StateFlow<Boolean> = _continuousEntry.asStateFlow()
-
-    /**
-     * 本次进程内的解锁状态：放在 ViewModel 里，旋转/分屏重建 Activity 不会反复上锁，
-     * 进程被杀后自然回到锁定态。不写入 SharedPreferences，避免“解锁一次永久放行”。
-     */
-    private val _sessionUnlocked = MutableStateFlow(false)
-    val sessionUnlocked: StateFlow<Boolean> = _sessionUnlocked.asStateFlow()
-
-    private val _ready = MutableStateFlow(false)
-    val ready: StateFlow<Boolean> = _ready.asStateFlow()
-
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages = _messages.asSharedFlow()
-
-    /** 保存成功后的可撤销提示；携带原始草稿，撤销后可继续修改。 */
-    data class EntryUndoPrompt(
-        val entryId: String,
-        val message: String,
-        val draft: QuickDraft? = null,
-    )
-
-    private val _undoPrompts = MutableSharedFlow<EntryUndoPrompt>(extraBufferCapacity = 4)
-    val undoPrompts = _undoPrompts.asSharedFlow()
-
-    /** 移入回收站后的可撤销提示；携带回收分组键，撤销时整组写回（含关联退款）。 */
-    data class TrashUndoPrompt(
-        val groupKeys: List<String>,
-        val message: String,
-    )
-
-    private val _trashUndoPrompts = MutableSharedFlow<TrashUndoPrompt>(extraBufferCapacity = 4)
-    val trashUndoPrompts = _trashUndoPrompts.asSharedFlow()
+    val themeMode: StateFlow<Int> = sessionState.themeMode
+    val showDecimals: StateFlow<Boolean> = sessionState.showDecimals
+    val isoDates: StateFlow<Boolean> = sessionState.isoDates
+    val maskAmounts: StateFlow<Boolean> = sessionState.maskAmounts
+    val appLock: StateFlow<Boolean> = sessionState.appLock
+    val defaultAccountId: StateFlow<String?> = sessionState.defaultAccountId
+    val continuousEntry: StateFlow<Boolean> = sessionState.continuousEntry
+    val sessionUnlocked: StateFlow<Boolean> = sessionState.sessionUnlocked
+    val ready: StateFlow<Boolean> = sessionState.ready
+    val messages = sessionState.messages
+    val undoPrompts = sessionState.undoPrompts
+    val trashUndoPrompts = sessionState.trashUndoPrompts
 
     init {
-        com.mochi.ledger.domain.DisplayStyle.showDecimals = _showDecimals.value
-        com.mochi.ledger.domain.DisplayStyle.isoDates = _isoDates.value
-        com.mochi.ledger.domain.DisplayStyle.maskAmounts = _maskAmounts.value
         viewModelScope.launch {
             accounts.collect { list ->
                 val counted = list.filter { !it.account.archived && it.account.includeInNetWorth }
@@ -392,12 +312,12 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             runCatching { repo.ensureSeed() }
-                .onFailure { _messages.emit(it.message ?: "初始化账本失败") }
+                .onFailure { sessionState.emitMessage(it.message ?: "初始化账本失败") }
             val list = runCatching { repo.ledgersNow() }.getOrDefault(emptyList())
-            val saved = prefs.getString(KEY_SELECTED_LEDGER, null)
-            _selectedLedgerId.value = saved?.takeIf { id -> list.any { it.id == id } }
+            val saved = sessionState.savedLedgerId()
+            val resolved = saved?.takeIf { id -> list.any { it.id == id } }
                 ?: list.firstOrNull()?.id
-            _ready.value = true
+            sessionState.markReady(resolved)
             refreshNetWorth()
         }
     }
@@ -405,15 +325,14 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------------------------------------------------------- 账本
 
     fun selectLedger(id: String) {
-        _selectedLedgerId.value = id
-        prefs.edit().putString(KEY_SELECTED_LEDGER, id).apply()
+        sessionState.selectLedger(id)
     }
 
     fun createLedger(name: String, onDone: (Result<LedgerEntity>) -> Unit = {}) {
         viewModelScope.launch {
             val result = runCatching { repo.createLedger(name) }
-            result.onSuccess { selectLedger(it.id); _messages.emit("已新建账本「${it.name}」") }
-                .onFailure { _messages.emit(it.message ?: "新建账本失败") }
+            result.onSuccess { selectLedger(it.id); sessionState.emitMessage("已新建账本「${it.name}」") }
+                .onFailure { sessionState.emitMessage(it.message ?: "新建账本失败") }
             onDone(result)
         }
     }
@@ -421,8 +340,8 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     fun renameLedger(id: String, name: String) {
         viewModelScope.launch {
             runCatching { repo.renameLedger(id, name) }
-                .onSuccess { _messages.emit("账本已改名") }
-                .onFailure { _messages.emit(it.message ?: "改名失败") }
+                .onSuccess { sessionState.emitMessage("账本已改名") }
+                .onFailure { sessionState.emitMessage(it.message ?: "改名失败") }
         }
     }
 
@@ -430,33 +349,25 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repo.archiveLedger(id) }
                 .onSuccess {
-                    if (_selectedLedgerId.value == id) {
-                        _selectedLedgerId.value = ledgers.value.firstOrNull { it.id != id }?.id
-                        _selectedLedgerId.value?.let { selectLedger(it) }
+                    if (selectedLedgerId.value == id) {
+                        val fallback = ledgers.value.firstOrNull { it.id != id }?.id
+                        if (fallback != null) selectLedger(fallback) else sessionState.setSelectedLedgerIdInMemory(null)
                     }
-                    _messages.emit("账本已归档，流水仍保留")
+                    sessionState.emitMessage("账本已归档，流水仍保留")
                 }
-                .onFailure { _messages.emit(it.message ?: "归档失败") }
+                .onFailure { sessionState.emitMessage(it.message ?: "归档失败") }
         }
     }
 
     // ---------------------------------------------------------------- 月份
 
-    fun previousMonth() {
-        _month.value = _month.value.minusMonths(1)
-    }
+    fun previousMonth() = sessionState.previousMonth()
 
-    fun nextMonth() {
-        _month.value = _month.value.plusMonths(1)
-    }
+    fun nextMonth() = sessionState.nextMonth()
 
-    fun goToMonth(month: YearMonth) {
-        _month.value = month
-    }
+    fun goToMonth(month: YearMonth) = sessionState.goToMonth(month)
 
-    fun goToCurrentMonth() {
-        _month.value = com.mochi.ledger.domain.BillingCycle.currentBillingMonth(LocalDate.now(), _monthStartDay.value)
-    }
+    fun goToCurrentMonth() = sessionState.goToCurrentMonth()
 
     // ---------------------------------------------------------------- 资产
 
@@ -478,8 +389,8 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreLedger(id: String) {
         viewModelScope.launch {
             runCatching { repo.restoreLedger(id) }
-                .onSuccess { _messages.emit("账本已恢复") }
-                .onFailure { _messages.emit(it.message ?: "恢复失败") }
+                .onSuccess { sessionState.emitMessage("账本已恢复") }
+                .onFailure { sessionState.emitMessage(it.message ?: "恢复失败") }
         }
     }
 
@@ -490,46 +401,46 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         iconKey: String? = null,
     ): Result<CategoryEntity> =
         runCatching { repo.createCategory(parentId, entryType, name, iconKey) }
-            .onSuccess { _messages.emit("分类已添加") }
-            .onFailure { _messages.emit(it.message ?: "添加分类失败") }
+            .onSuccess { sessionState.emitMessage("分类已添加") }
+            .onFailure { sessionState.emitMessage(it.message ?: "添加分类失败") }
 
     suspend fun renameCategory(id: String, name: String): Result<Unit> =
         runCatching { repo.renameCategory(id, name) }
-            .onSuccess { _messages.emit("分类已改名") }
-            .onFailure { _messages.emit(it.message ?: "改名失败") }
+            .onSuccess { sessionState.emitMessage("分类已改名") }
+            .onFailure { sessionState.emitMessage(it.message ?: "改名失败") }
 
     suspend fun updateCategory(id: String, name: String, iconKey: String?): Result<Unit> =
         runCatching { repo.updateCategory(id, name, iconKey) }
-            .onSuccess { _messages.emit("分类已更新") }
-            .onFailure { _messages.emit(it.message ?: "更新分类失败") }
+            .onSuccess { sessionState.emitMessage("分类已更新") }
+            .onFailure { sessionState.emitMessage(it.message ?: "更新分类失败") }
 
     suspend fun mergeCategory(sourceId: String, targetId: String): Result<Pair<Int, Int>> = runCatching {
         repo.mergeCategory(sourceId, targetId)
-    }.onSuccess { _messages.emit("已合并 ${it.first} 笔流水") }
-        .onFailure { _messages.emit(it.message ?: "合并失败") }
+    }.onSuccess { sessionState.emitMessage("已合并 ${it.first} 笔流水") }
+        .onFailure { sessionState.emitMessage(it.message ?: "合并失败") }
 
     suspend fun countCategoryUsage(categoryId: String): Int =
         runCatching { repo.countCategoryUsage(categoryId) }.getOrDefault(0)
 
     suspend fun archiveCategory(id: String): Result<Unit> =
         runCatching { repo.archiveCategory(id) }
-            .onSuccess { _messages.emit("分类已停用") }
-            .onFailure { _messages.emit(it.message ?: "停用失败") }
+            .onSuccess { sessionState.emitMessage("分类已停用") }
+            .onFailure { sessionState.emitMessage(it.message ?: "停用失败") }
 
     suspend fun restoreCategory(id: String): Result<Unit> =
         runCatching { repo.restoreCategory(id) }
-            .onSuccess { _messages.emit("分类已恢复") }
-            .onFailure { _messages.emit(it.message ?: "恢复失败") }
+            .onSuccess { sessionState.emitMessage("分类已恢复") }
+            .onFailure { sessionState.emitMessage(it.message ?: "恢复失败") }
 
     suspend fun moveCategory(id: String, direction: Int): Result<Unit> =
         runCatching { repo.moveCategory(id, direction) }
-            .onFailure { _messages.emit(it.message ?: "排序失败") }
+            .onFailure { sessionState.emitMessage(it.message ?: "排序失败") }
 
     suspend fun tagUsage(id: String): Int = repo.tagUsage(id)
 
     suspend fun ledgerEntryCount(id: String): Int = repo.ledgerEntryCount(id)
 
-    val recurring: StateFlow<List<com.mochi.ledger.data.RecurringRuleEntity>> = _selectedLedgerId
+    val recurring: StateFlow<List<com.mochi.ledger.data.RecurringRuleEntity>> = selectedLedgerId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeRecurring(id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -548,37 +459,37 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         intervalCount: Int = 1,
         autoPost: Boolean = false,
     ): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createRecurring(
             ledgerId, name, type, amountMinor, categoryId, accountId,
             frequency, startDate, dayOfMonth, endDate, reminderDaysBefore,
             intervalUnit, intervalCount, autoPost,
         )
         Unit
-    }.onSuccess { _messages.emit("固定开销已创建") }
-        .onFailure { _messages.emit(it.message ?: "创建失败") }
+    }.onSuccess { sessionState.emitMessage("固定开销已创建") }
+        .onFailure { sessionState.emitMessage(it.message ?: "创建失败") }
 
     suspend fun setRecurringEnabled(ruleId: String, enabled: Boolean) = runCatching {
         repo.setRecurringEnabled(ruleId, enabled)
-    }.onFailure { _messages.emit(it.message ?: "更新失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "更新失败") }
 
     suspend fun deleteRecurring(ruleId: String) = runCatching { repo.deleteRecurring(ruleId) }
-        .onSuccess { _messages.emit("规则已删除") }
-        .onFailure { _messages.emit(it.message ?: "删除失败") }
+        .onSuccess { sessionState.emitMessage("规则已删除") }
+        .onFailure { sessionState.emitMessage(it.message ?: "删除失败") }
 
     suspend fun confirmRecurring(ruleId: String, periodKey: String): Result<String> = runCatching {
         repo.confirmRecurring(ruleId, periodKey).also { refreshNetWorth() }
-    }.onSuccess { _messages.emit("本期已确认入账") }
-        .onFailure { _messages.emit(it.message ?: "确认失败") }
+    }.onSuccess { sessionState.emitMessage("本期已确认入账") }
+        .onFailure { sessionState.emitMessage(it.message ?: "确认失败") }
 
     suspend fun skipRecurring(ruleId: String, periodKey: String) = runCatching {
         repo.skipRecurring(ruleId, periodKey)
-    }.onSuccess { _messages.emit("本期已跳过") }
-        .onFailure { _messages.emit(it.message ?: "跳过失败") }
+    }.onSuccess { sessionState.emitMessage("本期已跳过") }
+        .onFailure { sessionState.emitMessage(it.message ?: "跳过失败") }
 
     suspend fun recurringOccurrences(ruleId: String) = repo.recurringOccurrences(ruleId)
 
-    val savings: StateFlow<List<com.mochi.ledger.data.SavingsGoalWithSaved>> = _selectedLedgerId
+    val savings: StateFlow<List<com.mochi.ledger.data.SavingsGoalWithSaved>> = selectedLedgerId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeSavings(id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -588,24 +499,24 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         accountId: String,
         targetDate: LocalDate?,
     ): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createSavingsGoal(ledgerId, name, targetMinor, accountId, targetDate)
         Unit
-    }.onSuccess { _messages.emit("储蓄目标已创建") }
-        .onFailure { _messages.emit(it.message ?: "创建失败") }
+    }.onSuccess { sessionState.emitMessage("储蓄目标已创建") }
+        .onFailure { sessionState.emitMessage(it.message ?: "创建失败") }
 
     suspend fun allocateSavings(goalId: String, sourceAccountId: String, amountMinor: Long, deposit: Boolean): Result<Unit> =
         runCatching {
             repo.allocateSavings(goalId, sourceAccountId, amountMinor, deposit).also { refreshNetWorth() }
             Unit
-        }.onSuccess { _messages.emit(if (deposit) "已存入目标" else "已从目标取出") }
-            .onFailure { _messages.emit(it.message ?: "划拨失败") }
+        }.onSuccess { sessionState.emitMessage(if (deposit) "已存入目标" else "已从目标取出") }
+            .onFailure { sessionState.emitMessage(it.message ?: "划拨失败") }
 
     suspend fun updateSavingsGoal(goal: com.mochi.ledger.data.SavingsGoalEntity): Result<Unit> =
         runCatching { repo.updateSavingsGoal(goal) }
-            .onFailure { _messages.emit(it.message ?: "更新失败") }
+            .onFailure { sessionState.emitMessage(it.message ?: "更新失败") }
 
-    val loans: StateFlow<List<com.mochi.ledger.data.LoanWithPaid>> = _selectedLedgerId
+    val loans: StateFlow<List<com.mochi.ledger.data.LoanWithPaid>> = selectedLedgerId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeLoans(id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -617,12 +528,12 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         dueDate: LocalDate?,
         note: String,
     ): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createLoan(ledgerId, counterparty, direction, principalMinor, accountId, dueDate = dueDate, note = note)
             .also { refreshNetWorth() }
         Unit
-    }.onSuccess { _messages.emit("借贷已记下") }
-        .onFailure { _messages.emit(it.message ?: "创建失败") }
+    }.onSuccess { sessionState.emitMessage("借贷已记下") }
+        .onFailure { sessionState.emitMessage(it.message ?: "创建失败") }
 
     suspend fun payLoan(
         loanId: String,
@@ -632,26 +543,26 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     ): Result<Unit> = runCatching {
         repo.payLoan(loanId, principalMinor, interestMinor, accountId).also { refreshNetWorth() }
         Unit
-    }.onSuccess { _messages.emit("还款已记下") }
-        .onFailure { _messages.emit(it.message ?: "还款失败") }
+    }.onSuccess { sessionState.emitMessage("还款已记下") }
+        .onFailure { sessionState.emitMessage(it.message ?: "还款失败") }
 
     suspend fun deleteLoan(loanId: String): Result<Unit> = runCatching {
         repo.deleteLoan(loanId).also { refreshNetWorth() }
-    }.onSuccess { _messages.emit("借贷已删除，流水与余额已撤销") }
-        .onFailure { _messages.emit(it.message ?: "删除失败") }
+    }.onSuccess { sessionState.emitMessage("借贷已删除，流水与余额已撤销") }
+        .onFailure { sessionState.emitMessage(it.message ?: "删除失败") }
 
-    val reimbursements: StateFlow<List<com.mochi.ledger.data.ReimbursementEntity>> = _selectedLedgerId
+    val reimbursements: StateFlow<List<com.mochi.ledger.data.ReimbursementEntity>> = selectedLedgerId
         .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.observeReimbursements(id) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     suspend fun cancelReimbursement(claimId: String): Result<Unit> = runCatching {
         repo.cancelReimbursement(claimId)
-    }.onSuccess { _messages.emit("报销已取消") }
-        .onFailure { _messages.emit(it.message ?: "取消失败") }
+    }.onSuccess { sessionState.emitMessage("报销已取消") }
+        .onFailure { sessionState.emitMessage(it.message ?: "取消失败") }
 
     suspend fun planImport(fileName: String, bytes: ByteArray): Result<com.mochi.ledger.data.bill.ImportPlan> =
         runCatching {
-            val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+            val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
             val hash = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(bytes)
                 .joinToString("") { "%02x".format(it) }
@@ -683,7 +594,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
                 accounts = accounts.value.map { it.account },
                 existingManualEntries = recentEntries.filter { it.source != com.mochi.ledger.data.EntrySource.IMPORT },
             )
-        }.onFailure { _messages.emit(it.message ?: "解析账单失败") }
+        }.onFailure { sessionState.emitMessage(it.message ?: "解析账单失败") }
 
     fun saveImportCategoryRule(entryType: String, merchant: String, categoryId: String) {
         if (entryType !in EntryType.normal || merchant.isBlank() || categoryId.isBlank()) return
@@ -725,66 +636,66 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         recordWithdrawalFees: Boolean = false,
     ): Result<MochiRepository.ImportCommitResult> = runCatching {
         repo.commitImport(batch, rows, recordWithdrawalFees = recordWithdrawalFees).also { refreshNetWorth() }
-    }.onFailure { _messages.emit(it.message ?: "导入失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "导入失败") }
 
     suspend fun undoImport(batchId: String): Result<Int> = runCatching {
         repo.undoImport(batchId).also { refreshNetWorth() }
-    }.onSuccess { _messages.emit("已撤销这一批导入，资产余额未改变") }
-        .onFailure { _messages.emit(it.message ?: "撤销失败") }
+    }.onSuccess { sessionState.emitMessage("已撤销这一批导入，资产余额未改变") }
+        .onFailure { sessionState.emitMessage(it.message ?: "撤销失败") }
 
     suspend fun importRows(batchId: String) = repo.importRows(batchId)
 
     suspend fun importBatch(batchId: String) = repo.importBatch(batchId)
 
     fun observeImportBatches(): Flow<List<com.mochi.ledger.data.ImportBatchEntity>> =
-        _selectedLedgerId.flatMapLatest { id ->
+        selectedLedgerId.flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repo.observeImportBatches(id)
         }
 
-    suspend fun monthlyBudget(month: YearMonth) = _selectedLedgerId.value?.let {
+    suspend fun monthlyBudget(month: YearMonth) = selectedLedgerId.value?.let {
         repo.monthlyBudget(it, month)
     }
 
-    suspend fun categoryBudgets(month: YearMonth) = _selectedLedgerId.value?.let {
+    suspend fun categoryBudgets(month: YearMonth) = selectedLedgerId.value?.let {
         repo.categoryBudgets(it, month)
     }.orEmpty()
 
-    suspend fun budgetExcludedEntryIds(ledgerId: String? = _selectedLedgerId.value): Set<String> =
+    suspend fun budgetExcludedEntryIds(ledgerId: String? = selectedLedgerId.value): Set<String> =
         if (ledgerId.isNullOrBlank()) emptySet() else repo.budgetExcludedEntryIds(ledgerId)
 
     suspend fun copyBudgetFromPrevious(month: YearMonth): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.copyBudgetFromPrevious(ledgerId, month)
         invalidateStats()
-        _messages.emit("已沿用上月预算")
-    }.onFailure { _messages.emit(it.message ?: "沿用失败") }
+        sessionState.emitMessage("已沿用上月预算")
+    }.onFailure { sessionState.emitMessage(it.message ?: "沿用失败") }
 
     suspend fun budgetCarryover(month: YearMonth): Long? =
-        _selectedLedgerId.value?.let { repo.budgetCarryover(it, month, _monthStartDay.value) }
+        selectedLedgerId.value?.let { repo.budgetCarryover(it, month, monthStartDay.value) }
 
     suspend fun setMonthlyBudget(month: YearMonth, totalMinor: Long): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.setMonthlyBudget(ledgerId, month, totalMinor)
         invalidateStats()
-    }.onSuccess { _messages.emit("预算已更新") }
-        .onFailure { _messages.emit(it.message ?: "保存预算失败") }
+    }.onSuccess { sessionState.emitMessage("预算已更新") }
+        .onFailure { sessionState.emitMessage(it.message ?: "保存预算失败") }
 
     suspend fun setCategoryBudget(month: YearMonth, categoryId: String, limitMinor: Long): Result<Unit> =
         runCatching {
-            val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+            val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
             repo.setCategoryBudget(ledgerId, month, categoryId, limitMinor)
             invalidateStats()
-        }.onSuccess { _messages.emit("分类预算已更新") }
-            .onFailure { _messages.emit(it.message ?: "保存分类预算失败") }
+        }.onSuccess { sessionState.emitMessage("分类预算已更新") }
+            .onFailure { sessionState.emitMessage(it.message ?: "保存分类预算失败") }
 
     suspend fun removeCategoryBudget(month: YearMonth, categoryId: String): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.removeCategoryBudget(ledgerId, month, categoryId)
         invalidateStats()
-    }.onFailure { _messages.emit(it.message ?: "移除失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "移除失败") }
 
     suspend fun exportCsv(): String? {
-        val id = _selectedLedgerId.value ?: return null
+        val id = selectedLedgerId.value ?: return null
         val entries = repo.entriesBetween(listOf(id), 0, Long.MAX_VALUE)
         if (entries.isEmpty()) return null
         val categories = repo.categoriesNow().associateBy { it.id }
@@ -798,8 +709,8 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun exportCurrentMonthCsv(): String? {
-        val ledgerId = _selectedLedgerId.value ?: return null
-        return exportEntriesCsv(repo.entriesForMonth(ledgerId, month.value, startDay = _monthStartDay.value))
+        val ledgerId = selectedLedgerId.value ?: return null
+        return exportEntriesCsv(repo.entriesForMonth(ledgerId, month.value, startDay = monthStartDay.value))
     }
 
     suspend fun exportEntriesCsv(entries: List<EntryEntity>): String? {
@@ -848,12 +759,12 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
             }
         }.onSuccess {
             val list = runCatching { repo.ledgersNow() }.getOrDefault(emptyList())
-            _selectedLedgerId.value = list.firstOrNull()?.id
-            _selectedLedgerId.value?.let { id -> selectLedger(id) }
+            val resolved = list.firstOrNull()?.id
+            if (resolved != null) selectLedger(resolved) else sessionState.setSelectedLedgerIdInMemory(null)
             reloadPreferences()
             refreshNetWorth()
-            _messages.emit("备份已恢复：${it.tableCount} 张表 / ${it.rowCount} 行")
-        }.onFailure { _messages.emit(it.message ?: "恢复失败，原账本未改变") }
+            sessionState.emitMessage("备份已恢复：${it.tableCount} 张表 / ${it.rowCount} 行")
+        }.onFailure { sessionState.emitMessage(it.message ?: "恢复失败，原账本未改变") }
 
     suspend fun importLegacyBackup(
         bytes: ByteArray,
@@ -869,25 +780,20 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
             }
         }.onSuccess {
             val list = runCatching { repo.ledgersNow() }.getOrDefault(emptyList())
-            _selectedLedgerId.value = list.firstOrNull()?.id
-            _selectedLedgerId.value?.let { id -> selectLedger(id) }
+            val resolved = list.firstOrNull()?.id
+            if (resolved != null) selectLedger(resolved) else sessionState.setSelectedLedgerIdInMemory(null)
             reloadPreferences()
             refreshNetWorth()
-            _messages.emit("旧备份已导入：${it.tableCounts.values.sum()} 行，旧文件未修改")
-        }.onFailure { _messages.emit(it.message ?: "旧备份导入失败，当前账本未改变") }
+            sessionState.emitMessage("旧备份已导入：${it.tableCounts.values.sum()} 行，旧文件未修改")
+        }.onFailure { sessionState.emitMessage(it.message ?: "旧备份导入失败，当前账本未改变") }
 
     suspend fun refreshNetWorth() {
-        invalidateStats()
+        sessionState.notifyDataMutated()
         val assets = runCatching { repo.assetTotalNow() }.getOrDefault(0)
         val liabilities = runCatching { repo.liabilityTotalNow() }.getOrDefault(0)
         _assetTotalMinor.value = assets
         _liabilityTotalMinor.value = liabilities
         _netWorthMinor.value = assets - liabilities
-        refreshWidget()
-    }
-
-    private fun refreshWidget() {
-        runCatching { com.mochi.ledger.widget.MochiWidgetProvider.refresh(getApplication()) }
     }
 
     // ---------------------------------------------------------------- 记账
@@ -987,7 +893,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         repo.addEntry(draft).also { id ->
             refreshNetWorth()
             if (undoDraft != null) {
-                _undoPrompts.emit(
+                sessionState.emitUndoPrompt(
                     EntryUndoPrompt(
                         entryId = id,
                         message = "已记 ${Money.formatMinor(draft.amountMinor)}",
@@ -995,33 +901,33 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
             } else {
-                _messages.emit("已记")
+                sessionState.emitMessage("已记")
             }
         }
-    }.onFailure { _messages.emit(it.message ?: "记录未保存") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "记录未保存") }
 
     /** 撤销刚保存的一笔：删除账本行与资金流水，余额恢复。 */
     suspend fun undoEntry(prompt: EntryUndoPrompt): Result<Unit> = runCatching {
         repo.deleteEntry(prompt.entryId)
         refreshNetWorth()
-        _messages.emit("已撤销")
-    }.onFailure { _messages.emit(it.message ?: "撤销失败") }
+        sessionState.emitMessage("已撤销")
+    }.onFailure { sessionState.emitMessage(it.message ?: "撤销失败") }
 
     suspend fun updateEntry(entryId: String, draft: NewEntry): Result<Unit> = runCatching {
         repo.updateEntry(entryId, draft)
         refreshNetWorth()
-        _messages.emit("已保存")
-    }.onFailure { _messages.emit(it.message ?: "保存失败") }
+        sessionState.emitMessage("已保存")
+    }.onFailure { sessionState.emitMessage(it.message ?: "保存失败") }
 
     suspend fun deleteEntry(entryId: String): Result<Unit> = runCatching {
         val groupKey = repo.deleteEntry(entryId)
         refreshNetWorth()
         if (groupKey == null) {
-            _messages.emit("已删除")
+            sessionState.emitMessage("已删除")
         } else {
-            _trashUndoPrompts.emit(TrashUndoPrompt(listOf(groupKey), "已移入回收站 1 笔"))
+            sessionState.emitTrashUndoPrompt(TrashUndoPrompt(listOf(groupKey), "已移入回收站 1 笔"))
         }
-    }.onFailure { _messages.emit(it.message ?: "删除失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "删除失败") }
 
     /** 撤销刚移入回收站的流水：逐组整组写回。单组失败不影响其余组，失败组仍留在回收站可手动恢复。 */
     suspend fun undoTrash(prompt: TrashUndoPrompt): Result<Unit> = runCatching {
@@ -1034,25 +940,25 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshNetWorth()
         if (failed == 0) {
-            _messages.emit("已撤销删除")
+            sessionState.emitMessage("已撤销删除")
         } else {
-            _messages.emit("已恢复 $restored 组，$failed 组仍在回收站，可去回收站手动恢复")
+            sessionState.emitMessage("已恢复 $restored 组，$failed 组仍在回收站，可去回收站手动恢复")
         }
     }
 
     suspend fun batchSetCategory(ids: Collection<String>, categoryId: String): Result<MochiRepository.BatchOutcome> =
         runCatching { repo.batchSetCategory(ids, categoryId).also { invalidateStats() } }
-            .onSuccess { _messages.emit(it.message) }
-            .onFailure { _messages.emit(it.message ?: "批量改分类失败") }
+            .onSuccess { sessionState.emitMessage(it.message) }
+            .onFailure { sessionState.emitMessage(it.message ?: "批量改分类失败") }
 
     suspend fun batchDelete(ids: Collection<String>): Result<MochiRepository.BatchOutcome> =
         runCatching {
             repo.batchDelete(ids).also { refreshNetWorth() }
         }.onSuccess { outcome ->
             if (outcome.groupKeys.isEmpty()) {
-                _messages.emit(outcome.message)
+                sessionState.emitMessage(outcome.message)
             } else {
-                _trashUndoPrompts.emit(
+                sessionState.emitTrashUndoPrompt(
                     TrashUndoPrompt(
                         groupKeys = outcome.groupKeys,
                         message = if (outcome.skipped == 0) {
@@ -1063,7 +969,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
             }
-        }.onFailure { _messages.emit(it.message ?: "批量删除失败") }
+        }.onFailure { sessionState.emitMessage(it.message ?: "批量删除失败") }
 
     suspend fun batchCorrect(
         ids: Collection<String>,
@@ -1074,8 +980,8 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     ): Result<MochiRepository.BatchCorrectionOutcome> = runCatching {
         repo.batchCorrect(ids, accountId, occurredAt, merchant, note).also { invalidateStats() }
     }.onSuccess {
-        _messages.emit("已改 ${it.changed} 笔，跳过 ${it.skipped} 笔")
-    }.onFailure { _messages.emit(it.message ?: "批量修正失败") }
+        sessionState.emitMessage("已改 ${it.changed} 笔，跳过 ${it.skipped} 笔")
+    }.onFailure { sessionState.emitMessage(it.message ?: "批量修正失败") }
 
     suspend fun addTransfer(
         fromAccountId: String,
@@ -1089,48 +995,48 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         counterRateMicros: Long = 1_000_000,
         forLedgerId: String? = null,
     ): Result<String> = runCatching {
-        val ledgerId = forLedgerId ?: _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = forLedgerId ?: selectedLedgerId.value ?: error("请先选择账本")
         repo.addTransfer(
             ledgerId, fromAccountId, toAccountId, amountMinor, occurredAt, note, feeMinor,
             counterAmountMinor, counterOriginalAmountMinor, counterRateMicros,
         ).also {
             refreshNetWorth()
-            _messages.emit("已转账")
+            sessionState.emitMessage("已转账")
         }
-    }.onFailure { _messages.emit(it.message ?: "转账失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "转账失败") }
 
     suspend fun recalibrate(accountId: String, actualMinor: Long, note: String): Result<Long> = runCatching {
         repo.recalibrate(accountId, actualMinor, note).also {
             refreshNetWorth()
-            _messages.emit("已生成调整记录")
+            sessionState.emitMessage("已生成调整记录")
         }
-    }.onFailure { _messages.emit(it.message ?: "盘点失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "盘点失败") }
 
     suspend fun createAccount(name: String, type: String, subtype: String, openingMinor: Long) = runCatching {
         repo.createAccount(name, type, subtype, openingMinor).also {
             refreshNetWorth()
-            _messages.emit("账户已创建")
+            sessionState.emitMessage("账户已创建")
         }
-    }.onFailure { _messages.emit(it.message ?: "创建账户失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "创建账户失败") }
 
     suspend fun archiveAccount(id: String) = runCatching {
         repo.archiveAccount(id).also {
             refreshNetWorth()
-            _messages.emit("账户已归档")
+            sessionState.emitMessage("账户已归档")
         }
-    }.onFailure { _messages.emit(it.message ?: "归档失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "归档失败") }
 
     suspend fun renameAccount(id: String, name: String) = runCatching {
         repo.renameAccount(id, name)
-        _messages.emit("账户已改名")
-    }.onFailure { _messages.emit(it.message ?: "改名失败") }
+        sessionState.emitMessage("账户已改名")
+    }.onFailure { sessionState.emitMessage(it.message ?: "改名失败") }
 
     // ---------------------------------------------------------------- 统计
 
     suspend fun statsSnapshot(ledgerId: String?, range: StatsRange, today: LocalDate = LocalDate.now()): StatsSnapshot {
         val id = ledgerId
-        val startDay = _monthStartDay.value
-        val weekMonday = _weekStartMonday.value
+        val startDay = monthStartDay.value
+        val weekMonday = weekStartMonday.value
         if (id == null) {
             val window = range.window(today, startDay, weekMonday)
             return StatsSnapshot(window, emptyList(), emptyList(), emptyList(), categories.value, null)
@@ -1168,19 +1074,19 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------------------------------------------------------- 标签
 
     suspend fun upcomingRecurring(withinDays: Int = 30): List<UpcomingBill> {
-        val id = _selectedLedgerId.value ?: return emptyList()
+        val id = selectedLedgerId.value ?: return emptyList()
         return runCatching { repo.upcomingRecurring(id, withinDays = withinDays) }.getOrDefault(emptyList())
     }
 
     suspend fun allEntries(): List<EntryEntity> {
-        val id = _selectedLedgerId.value ?: return emptyList()
+        val id = selectedLedgerId.value ?: return emptyList()
         return repo.entriesBetween(listOf(id), 0, Long.MAX_VALUE)
     }
 
     suspend fun entriesForRange(
         start: LocalDate,
         endInclusive: LocalDate,
-        ledgerId: String? = _selectedLedgerId.value,
+        ledgerId: String? = selectedLedgerId.value,
     ): List<EntryEntity> {
         val id = ledgerId ?: return emptyList()
         return repo.entriesBetween(
@@ -1192,7 +1098,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 手记退款时的原支出候选：当前账本最近的支出。 */
     suspend fun refundableExpenses(limit: Int = 30): List<EntryEntity> {
-        val id = _selectedLedgerId.value ?: return emptyList()
+        val id = selectedLedgerId.value ?: return emptyList()
         return runCatching { repo.refundableExpenses(id, limit) }.getOrDefault(emptyList())
     }
 
@@ -1201,7 +1107,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
      * 只作为建议，用户仍可选“仅记账”。
      */
     suspend fun defaultAccountFor(categoryId: String?, type: String): String? {
-        val ledgerId = _selectedLedgerId.value ?: return null
+        val ledgerId = selectedLedgerId.value ?: return null
         if (type == EntryType.TRANSFER) return null
         val usable = accounts.value.filter { !it.account.archived }
         val allowed = if (type == EntryType.INCOME) {
@@ -1221,18 +1127,15 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         val byCategory = recent.firstOrNull {
             it.type == type && it.categoryId in categoryGroup && it.primaryAccountId != null
         }?.primaryAccountId
-        val explicitDefault = _defaultAccountId.value
-        val last = prefs.getString(KEY_LAST_ACCOUNT, null)
+        val explicitDefault = defaultAccountId.value
+        val last = sessionState.lastAccountId()
         return listOf(explicitDefault, byCategory, last).firstOrNull { candidate ->
             candidate != null && allowed.any { it.account.id == candidate }
         } ?: allowed.firstOrNull { it.account.type == com.mochi.ledger.data.AccountType.ASSET }?.account?.id
             ?: allowed.first().account.id
     }
 
-    fun rememberLastAccount(accountId: String?) {
-        if (accountId == null) return
-        prefs.edit().putString(KEY_LAST_ACCOUNT, accountId).apply()
-    }
+    fun rememberLastAccount(accountId: String?) = sessionState.rememberLastAccount(accountId)
 
     suspend fun entry(id: String): EntryEntity? = repo.entry(id)
     suspend fun loanPayments(loanId: String) = repo.loanPayments(loanId)
@@ -1242,32 +1145,32 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun deleteAttachment(entryId: String, attachmentId: String) =
         repo.deleteAttachment(entryId, attachmentId)
     suspend fun merchantSuggestions(): List<String> =
-        _selectedLedgerId.value?.let { repo.merchantSuggestions(it) }.orEmpty()
+        selectedLedgerId.value?.let { repo.merchantSuggestions(it) }.orEmpty()
 
     suspend fun noteSuggestions(): List<String> =
-        _selectedLedgerId.value?.let { repo.noteSuggestions(it) }.orEmpty()
+        selectedLedgerId.value?.let { repo.noteSuggestions(it) }.orEmpty()
 
     suspend fun lastEntryForMerchant(merchant: String): EntryEntity? =
-        _selectedLedgerId.value?.let { repo.lastEntryForMerchant(it, merchant) }
+        selectedLedgerId.value?.let { repo.lastEntryForMerchant(it, merchant) }
 
     suspend fun recentEntriesForRecall(limit: Int = 150): List<EntryEntity> =
-        _selectedLedgerId.value?.let { repo.recentEntries(listOf(it), limit) }.orEmpty()
+        selectedLedgerId.value?.let { repo.recentEntries(listOf(it), limit) }.orEmpty()
 
     suspend fun refundCandidates(amountMinor: Long, occurredAt: Long): List<EntryEntity> =
-        _selectedLedgerId.value?.let { repo.refundCandidates(it, amountMinor, occurredAt) }.orEmpty()
+        selectedLedgerId.value?.let { repo.refundCandidates(it, amountMinor, occurredAt) }.orEmpty()
 
     suspend fun trashEntries() = repo.trashEntries()
     suspend fun restoreTrash(trashId: String): Result<String> = runCatching {
         repo.restoreTrash(trashId).also {
             refreshNetWorth()
-            _messages.emit("已恢复流水")
+            sessionState.emitMessage("已恢复流水")
         }
-    }.onFailure { _messages.emit(it.message ?: "恢复失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "恢复失败") }
 
     suspend fun purgeTrash(trashId: String): Result<Unit> = runCatching {
         repo.purgeTrash(trashId)
-        _messages.emit("已彻底删除")
-    }.onFailure { _messages.emit(it.message ?: "删除失败") }
+        sessionState.emitMessage("已彻底删除")
+    }.onFailure { sessionState.emitMessage(it.message ?: "删除失败") }
 
     suspend fun operationLog(limit: Int = 50) = repo.recentOperations(limit)
     suspend fun invariantIssues() = repo.invariantIssues()
@@ -1283,27 +1186,27 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         creditAccountId: String? = null,
         categoryId: String? = null,
     ): Result<Unit> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createInstallmentPlan(
             ledgerId, mode, title, totalMinor, periods, feeMinor, startDate,
             accountId, creditAccountId, categoryId,
         )
-        _messages.emit("分期计划已创建")
-    }.onFailure { _messages.emit(it.message ?: "创建分期失败") }
+        sessionState.emitMessage("分期计划已创建")
+    }.onFailure { sessionState.emitMessage(it.message ?: "创建分期失败") }
 
     suspend fun payInstallmentItem(planId: String, itemId: String): Result<String?> = runCatching {
         repo.payInstallmentItem(planId, itemId).also { refreshNetWorth() }
-    }.onSuccess { _messages.emit(if (it == null) "请先为计划选择还款账户" else "本期已入账") }
-        .onFailure { _messages.emit(it.message ?: "分期入账失败") }
+    }.onSuccess { sessionState.emitMessage(if (it == null) "请先为计划选择还款账户" else "本期已入账") }
+        .onFailure { sessionState.emitMessage(it.message ?: "分期入账失败") }
 
     suspend fun installmentPlans(): List<com.mochi.ledger.data.InstallmentPlanEntity> =
-        _selectedLedgerId.value?.let { repo.installmentPlans(it) }.orEmpty()
+        selectedLedgerId.value?.let { repo.installmentPlans(it) }.orEmpty()
     suspend fun installmentItems(planId: String) = repo.installmentItems(planId)
 
     suspend fun setInstallmentStatus(planId: String, status: String): Result<Unit> = runCatching {
         repo.setInstallmentStatus(planId, status)
-    }.onSuccess { _messages.emit("分期状态已更新") }
-        .onFailure { _messages.emit(it.message ?: "更新失败") }
+    }.onSuccess { sessionState.emitMessage("分期状态已更新") }
+        .onFailure { sessionState.emitMessage(it.message ?: "更新失败") }
 
     suspend fun updateAccountPreferences(
         id: String,
@@ -1314,12 +1217,12 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     ): Result<Unit> = runCatching {
         repo.updateAccountPreferences(id, hidden, includeInNetWorth, statementDay, dueDay)
         refreshNetWorth()
-        _messages.emit("账户设置已保存")
-    }.onFailure { _messages.emit(it.message ?: "保存账户设置失败") }
+        sessionState.emitMessage("账户设置已保存")
+    }.onFailure { sessionState.emitMessage(it.message ?: "保存账户设置失败") }
 
     suspend fun moveAccount(id: String, delta: Int): Result<Unit> = runCatching {
         repo.moveAccount(id, delta)
-    }.onFailure { _messages.emit(it.message ?: "排序失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "排序失败") }
 
     suspend fun creditCardCycle(accountId: String) = repo.creditCardCycle(accountId)
     suspend fun reconcileAccount(accountId: String, date: LocalDate) = repo.reconcileAccount(accountId, date)
@@ -1334,50 +1237,50 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         amountMinor: Long,
         targetAccountId: String? = null,
     ): Result<String> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createReimbursement(ledgerId, originalEntryId, title, amountMinor, targetAccountId).id
-    }.onSuccess { _messages.emit("报销已挂账，等待到账") }
-        .onFailure { _messages.emit(it.message ?: "创建报销失败") }
+    }.onSuccess { sessionState.emitMessage("报销已挂账，等待到账") }
+        .onFailure { sessionState.emitMessage(it.message ?: "创建报销失败") }
 
     suspend fun receiveReimbursement(claimId: String, amountMinor: Long, accountId: String): Result<String> =
         runCatching {
             repo.receiveReimbursement(claimId, amountMinor, accountId).also { refreshNetWorth() }
-        }.onSuccess { _messages.emit("报销已入账") }
-            .onFailure { _messages.emit(it.message ?: "登记到账失败") }
+        }.onSuccess { sessionState.emitMessage("报销已入账") }
+            .onFailure { sessionState.emitMessage(it.message ?: "登记到账失败") }
 
     suspend fun reimbursements(): List<com.mochi.ledger.data.ReimbursementEntity> {
-        val ledgerId = _selectedLedgerId.value ?: return emptyList()
+        val ledgerId = selectedLedgerId.value ?: return emptyList()
         return runCatching { repo.observeReimbursements(ledgerId).first() }.getOrDefault(emptyList())
     }
 
-    suspend fun tagsNow(): List<TagEntity> = _selectedLedgerId.value?.let { repo.tagsNow(it) }.orEmpty()
+    suspend fun tagsNow(): List<TagEntity> = selectedLedgerId.value?.let { repo.tagsNow(it) }.orEmpty()
 
     suspend fun createTag(name: String): Result<TagEntity> = runCatching {
-        val ledgerId = _selectedLedgerId.value ?: error("请先选择账本")
+        val ledgerId = selectedLedgerId.value ?: error("请先选择账本")
         repo.createTag(ledgerId, name)
     }.onSuccess { invalidateStats() }
-        .onFailure { _messages.emit(it.message ?: "创建标签失败") }
+        .onFailure { sessionState.emitMessage(it.message ?: "创建标签失败") }
 
     suspend fun renameTag(id: String, name: String): Result<Unit> = runCatching {
         repo.renameTag(id, name)
         invalidateStats()
-        _messages.emit("标签已改名")
-    }.onFailure { _messages.emit(it.message ?: "改名失败") }
+        sessionState.emitMessage("标签已改名")
+    }.onFailure { sessionState.emitMessage(it.message ?: "改名失败") }
 
     suspend fun mergeTag(sourceId: String, targetId: String): Result<Int> = runCatching {
         repo.mergeTag(sourceId, targetId)
-    }.onSuccess { invalidateStats(); _messages.emit("已合并 ${it} 笔流水") }
-        .onFailure { _messages.emit(it.message ?: "合并失败") }
+    }.onSuccess { invalidateStats(); sessionState.emitMessage("已合并 ${it} 笔流水") }
+        .onFailure { sessionState.emitMessage(it.message ?: "合并失败") }
 
     suspend fun reorderTag(id: String, delta: Int): Result<Unit> = runCatching {
         repo.reorderTag(id, delta)
-    }.onFailure { _messages.emit(it.message ?: "排序失败") }
+    }.onFailure { sessionState.emitMessage(it.message ?: "排序失败") }
 
     suspend fun deleteTag(id: String): Result<Unit> = runCatching {
         repo.deleteTag(id)
         invalidateStats()
-        _messages.emit("标签已删除")
-    }.onFailure { _messages.emit(it.message ?: "删除标签失败") }
+        sessionState.emitMessage("标签已删除")
+    }.onFailure { sessionState.emitMessage(it.message ?: "删除标签失败") }
 
     suspend fun changeTags(
         entryIds: Collection<String>,
@@ -1386,104 +1289,41 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     ): Result<Unit> = runCatching {
         repo.changeTagsForEntries(entryIds, tagIds, add)
         invalidateStats()
-        _messages.emit(if (add) "已给 ${entryIds.size} 笔流水加标签" else "已移除标签")
-    }.onFailure { _messages.emit(it.message ?: "批量标签操作失败") }
+        sessionState.emitMessage(if (add) "已给 ${entryIds.size} 笔流水加标签" else "已移除标签")
+    }.onFailure { sessionState.emitMessage(it.message ?: "批量标签操作失败") }
 
     suspend fun entryTagIds(entryId: String): List<String> = repo.entryTagIds(entryId)
 
     // ---------------------------------------------------------------- 设置
 
-    fun setThemeMode(mode: Int) {
-        _themeMode.value = mode
-        prefs.edit().putInt(KEY_THEME_MODE, mode).apply()
-    }
+    fun setThemeMode(mode: Int) = sessionState.setThemeMode(mode)
 
-    fun setShowDecimals(show: Boolean) {
-        _showDecimals.value = show
-        com.mochi.ledger.domain.DisplayStyle.showDecimals = show
-        prefs.edit().putBoolean(KEY_AMOUNT_DECIMALS, show).apply()
-    }
+    fun setShowDecimals(show: Boolean) = sessionState.setShowDecimals(show)
 
-    fun setIsoDates(iso: Boolean) {
-        _isoDates.value = iso
-        com.mochi.ledger.domain.DisplayStyle.isoDates = iso
-        prefs.edit().putBoolean(KEY_ISO_DATES, iso).apply()
-    }
+    fun setIsoDates(iso: Boolean) = sessionState.setIsoDates(iso)
 
-    fun setMaskAmounts(mask: Boolean) {
-        _maskAmounts.value = mask
-        com.mochi.ledger.domain.DisplayStyle.maskAmounts = mask
-        prefs.edit().putBoolean(KEY_MASK_AMOUNTS, mask).apply()
-        refreshWidget()
-    }
+    fun setMaskAmounts(mask: Boolean) = sessionState.setMaskAmounts(mask)
 
-    fun setAppLock(enabled: Boolean) {
-        _appLock.value = enabled
-        // 关闭时视为本会话已放行；重新开启必须立刻回到锁定态，
-        // 否则“关一次再开”会留下永久解锁的旁路。设置页保存 PIN 后会显式解锁本会话。
-        _sessionUnlocked.value = !enabled
-        prefs.edit().putBoolean(KEY_APP_LOCK, enabled).apply()
-        refreshWidget()
-    }
+    fun setAppLock(enabled: Boolean) = sessionState.setAppLock(enabled)
 
-    fun setMonthStartDay(day: Int) {
-        val oldStart = _monthStartDay.value
-        val clamped = day.coerceIn(1, 28)
-        val today = LocalDate.now()
-        val wasCurrent = _month.value == com.mochi.ledger.domain.BillingCycle.currentBillingMonth(today, oldStart)
-        _monthStartDay.value = clamped
-        prefs.edit().putInt(KEY_MONTH_START_DAY, clamped).apply()
-        if (wasCurrent) {
-            _month.value = com.mochi.ledger.domain.BillingCycle.currentBillingMonth(today, clamped)
-        }
-        invalidateStats()
-    }
+    fun setMonthStartDay(day: Int) = sessionState.setMonthStartDay(day)
 
-    fun setWeekStartMonday(monday: Boolean) {
-        _weekStartMonday.value = monday
-        prefs.edit().putBoolean(KEY_WEEK_START_MONDAY, monday).apply()
-        invalidateStats()
-    }
+    fun setWeekStartMonday(monday: Boolean) = sessionState.setWeekStartMonday(monday)
 
-    fun setDefaultAccountId(accountId: String?) {
-        _defaultAccountId.value = accountId
-        prefs.edit().apply {
-            if (accountId == null) remove(KEY_DEFAULT_ACCOUNT_ID) else putString(KEY_DEFAULT_ACCOUNT_ID, accountId)
-        }.apply()
-    }
+    fun setDefaultAccountId(accountId: String?) = sessionState.setDefaultAccountId(accountId)
 
-    fun setContinuousEntry(enabled: Boolean) {
-        _continuousEntry.value = enabled
-        prefs.edit().putBoolean(KEY_CONTINUOUS_ENTRY, enabled).apply()
-    }
+    fun setContinuousEntry(enabled: Boolean) = sessionState.setContinuousEntry(enabled)
 
     /** 解锁只对当前进程生效；后台超时或进程重建后由 UI 重新要求 PIN。 */
-    fun unlockSession() {
-        _sessionUnlocked.value = true
-    }
+    fun unlockSession() = sessionState.unlockSession()
 
-    fun lockSession() {
-        _sessionUnlocked.value = false
-    }
+    fun lockSession() = sessionState.lockSession()
 
     /** 备份恢复后立即应用主题、金额、日期与遮罩，无需重启。 */
-    fun reloadPreferences() {
-        _themeMode.value = prefs.getInt(KEY_THEME_MODE, THEME_SYSTEM)
-        _showDecimals.value = prefs.getBoolean(KEY_AMOUNT_DECIMALS, true)
-        _isoDates.value = prefs.getBoolean(KEY_ISO_DATES, false)
-        _maskAmounts.value = prefs.getBoolean(KEY_MASK_AMOUNTS, false)
-        _appLock.value = prefs.getBoolean(KEY_APP_LOCK, false)
-        _monthStartDay.value = prefs.getInt(KEY_MONTH_START_DAY, 1).coerceIn(1, 28)
-        _weekStartMonday.value = prefs.getBoolean(KEY_WEEK_START_MONDAY, true)
-        _defaultAccountId.value = prefs.getString(KEY_DEFAULT_ACCOUNT_ID, null)
-        _continuousEntry.value = prefs.getBoolean(KEY_CONTINUOUS_ENTRY, false)
-        com.mochi.ledger.domain.DisplayStyle.showDecimals = _showDecimals.value
-        com.mochi.ledger.domain.DisplayStyle.isoDates = _isoDates.value
-        com.mochi.ledger.domain.DisplayStyle.maskAmounts = _maskAmounts.value
-    }
+    fun reloadPreferences() = sessionState.reloadPreferences()
 
     suspend fun ledgerOverviewStats(
-        ledgerId: String? = _selectedLedgerId.value,
+        ledgerId: String? = selectedLedgerId.value,
         today: LocalDate = LocalDate.now(),
     ): LedgerOverviewStats {
         val id = ledgerId ?: return LedgerOverviewStats()
@@ -1504,7 +1344,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun notify(message: String) {
-        viewModelScope.launch { _messages.emit(message) }
+        viewModelScope.launch { sessionState.emitMessage(message) }
     }
 
     fun money(minor: Long): String = Money.formatMinor(minor)
@@ -1514,7 +1354,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     fun dateOf(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
 
     fun elapsedDaysInMonth(month: YearMonth, today: LocalDate = LocalDate.now()): Int {
-        val (start, endInclusive) = com.mochi.ledger.domain.BillingCycle.monthRange(month, _monthStartDay.value)
+        val (start, endInclusive) = com.mochi.ledger.domain.BillingCycle.monthRange(month, monthStartDay.value)
         val end = when {
             !today.isBefore(start) && !today.isAfter(endInclusive) -> today
             today.isAfter(endInclusive) -> endInclusive
@@ -1524,7 +1364,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 年度热力图：当前账本某一年全部流水。 */
-    suspend fun entriesForYear(year: Int, ledgerId: String? = _selectedLedgerId.value): List<EntryEntity> {
+    suspend fun entriesForYear(year: Int, ledgerId: String? = selectedLedgerId.value): List<EntryEntity> {
         ledgerId ?: return emptyList()
         val start = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
         val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -1533,8 +1373,8 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 首页「这周的开销」：按设置的每周起始日算到今天，只算普通支出。 */
     suspend fun weekExpense(today: LocalDate = LocalDate.now()): Long {
-        val ledgerId = _selectedLedgerId.value ?: return 0L
-        val firstDow = if (_weekStartMonday.value) java.time.DayOfWeek.MONDAY else java.time.DayOfWeek.SUNDAY
+        val ledgerId = selectedLedgerId.value ?: return 0L
+        val firstDow = if (weekStartMonday.value) java.time.DayOfWeek.MONDAY else java.time.DayOfWeek.SUNDAY
         val start = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(firstDow))
             .atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -1547,16 +1387,5 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         const val THEME_SYSTEM = 0
         const val THEME_LIGHT = 1
         const val THEME_DARK = 2
-        private const val KEY_THEME_MODE = "theme_mode"
-        private const val KEY_SELECTED_LEDGER = "selected_ledger"
-        private const val KEY_AMOUNT_DECIMALS = "amount_decimals"
-        private const val KEY_ISO_DATES = "iso_dates"
-        private const val KEY_MASK_AMOUNTS = "mask_amounts"
-        private const val KEY_APP_LOCK = "app_lock"
-        private const val KEY_LAST_ACCOUNT = "last_account"
-        private const val KEY_MONTH_START_DAY = "month_start_day"
-        private const val KEY_WEEK_START_MONDAY = "week_start_monday"
-        private const val KEY_DEFAULT_ACCOUNT_ID = "default_account_id"
-        private const val KEY_CONTINUOUS_ENTRY = "continuous_entry"
     }
 }

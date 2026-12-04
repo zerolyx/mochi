@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.mochi.android.library)
     alias(libs.plugins.mochi.android.hilt)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 detekt {
@@ -18,6 +19,7 @@ dependencies {
 
     implementation(libs.androidx.paging.runtime)
     implementation(libs.androidx.room.paging)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

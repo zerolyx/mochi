@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /** 删除撤销安全网：单删/批删发出回收分组句柄，撤销后原 id、余额与关联退款整组还原。 */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "zh-rCN")
 @OptIn(ExperimentalCoroutinesApi::class)
 class MochiTrashUndoTest {
     private val app = ApplicationProvider.getApplicationContext<MochiApplication>()

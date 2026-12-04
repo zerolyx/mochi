@@ -26,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-xxhdpi")
 class MochiAppSmokeTest {
     /**
      * 必须在 Activity 创建之前重置缓存，否则 Robolectric 回收连接后会留下指向已关闭库的壳。

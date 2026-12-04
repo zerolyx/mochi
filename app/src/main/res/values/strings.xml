@@ -8,4 +8,16 @@
     <string name="widget_title">Mochi 本月支出</string>
     <string name="widget_open">打开 Mochi</string>
     <string name="widget_hint">点按继续记账</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_stats">统计</string>
+    <string name="nav_assets">资产</string>
+    <string name="nav_me">我的</string>
+    <string name="nav_quick_record_cd">快速记账</string>
+    <string name="nav_undo">撤销</string>
+    <string name="nav_close_cd">关闭</string>
+    <string name="lock_title">Mochi 已锁定</string>
+    <string name="lock_subtitle">输入 PIN 解锁账本</string>
+    <string name="lock_backspace_cd">退格</string>
+    <string name="lock_wrong_pin">PIN 不正确</string>
+    <string name="lock_cooldown_format">错误次数过多，请 %1$d 秒后再试</string>
 </resources>

@@ -3,12 +3,17 @@ package com.mochi.ledger.domain
 import com.mochi.ledger.data.AccountEntity
 import com.mochi.ledger.data.AccountType
 import com.mochi.ledger.data.CategoryEntity
+import com.mochi.ledger.data.EntryEntity
 import com.mochi.ledger.data.EntryType
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+@Serializable
 data class QuickDraft(
     val raw: String,
     val type: String,
@@ -345,3 +350,50 @@ object QuickEntryParser {
             .take(40)
     }
 }
+
+object QuickDraftCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun encode(draft: QuickDraft): String = json.encodeToString(draft)
+
+    fun decodeOrNull(raw: String?): QuickDraft? {
+        val text = raw?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { json.decodeFromString<QuickDraft>(text) }.getOrNull()
+    }
+}
+
+fun EntryEntity.toDraft(): QuickDraft = QuickDraft(
+    raw = "",
+    type = type,
+    amountMinor = amountMinor,
+    amountText = Money.inputText(amountMinor),
+    categoryId = categoryId,
+    accountId = primaryAccountId,
+    occurredAt = occurredAt,
+    merchant = merchant,
+    note = note,
+    timeKnown = timeKnown,
+    splitsJson = splitsJson,
+    paymentsJson = paymentsJson,
+)
+
+fun EntryEntity.toDuplicateDraft(now: Long = System.currentTimeMillis()): QuickDraft = QuickDraft(
+    raw = "",
+    type = type,
+    amountMinor = amountMinor,
+    amountText = Money.inputText(amountMinor),
+    categoryId = categoryId,
+    accountId = primaryAccountId,
+    counterAccountId = counterAccountId,
+    occurredAt = now,
+    merchant = merchant,
+    note = note,
+    timeKnown = true,
+    splitsJson = splitsJson,
+    paymentsJson = paymentsJson,
+    accountTouched = primaryAccountId != null,
+    counterTouched = counterAccountId != null,
+)

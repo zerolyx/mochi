@@ -131,12 +131,12 @@ class MoneyAndAccountingTest {
 
     @Test
     fun simpleCalculatorExpressionEvaluatesAndGuardsInvalid() {
-        assertEquals("20.00", com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression("12+8"))
-        assertEquals("64.50", com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression("100-35.5"))
-        assertEquals("17.00", com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression("12.5+7.5−3"))
-        assertNull(com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression("5-10"))
-        assertNull(com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression(""))
-        assertNull(com.mochi.ledger.ui.entry.evaluateSimpleAmountExpression("12+"))
+        assertEquals("20.00", com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression("12+8"))
+        assertEquals("64.50", com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression("100-35.5"))
+        assertEquals("17.00", com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression("12.5+7.5−3"))
+        assertNull(com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression("5-10"))
+        assertNull(com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression(""))
+        assertNull(com.mochi.ledger.feature.entry.evaluateSimpleAmountExpression("12+"))
     }
 
     private fun account(id: String, name: String, type: String, subtype: String) = AccountEntity(
