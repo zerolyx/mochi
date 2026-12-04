@@ -69,7 +69,7 @@ data class TrashUndoPrompt(
 )
 
 /**
- * Across-feature session state shared between legacy MochiViewModel and Phase 3+ Hilt feature ViewModels.
+ * Across-feature session state shared between app shell and Hilt feature ViewModels.
  */
 @Singleton
 class MochiSessionState @Inject constructor(

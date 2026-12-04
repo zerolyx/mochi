@@ -40,12 +40,11 @@ class MochiCompactScreenshotTest {
             object : Statement() {
                 override fun evaluate() {
                     val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-                    app.resetDatabaseForTests()
-                    app.getSharedPreferences("mochi_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+                    resetMochiForTest(app, clearPrefs = true)
                     try {
                         base.evaluate()
                     } finally {
-                        app.resetDatabaseForTests()
+                        resetMochiForTest(app)
                     }
                 }
             }

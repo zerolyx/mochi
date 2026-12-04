@@ -34,7 +34,7 @@ private val Context.mochiSettingsDataStore: DataStore<Preferences> by preference
  * 统一托管异步 Preferences DataStore 配置，避免 UI 或主线程直接阻塞读写 SharedPreferences。
  *
  * Phase 1 先接管外部备份目录与状态（含从旧 mochi_prefs 的无损一次性迁移），
- * 其余偏好键将在 Phase 4 MochiViewModel 退役时整体迁入。
+ * 其余偏好键后续将整体迁入以替代旧 SharedPreferences 存储。
  */
 @Singleton
 class MochiPreferencesDataSource @Inject constructor(

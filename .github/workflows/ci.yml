@@ -32,7 +32,7 @@ jobs:
         run: ./gradlew :core:domain:test :core:database:testDebugUnitTest :core:datastore:testDebugUnitTest :core:data:testDebugUnitTest --no-daemon
 
       - name: Feature Unit Tests
-        run: ./gradlew :feature:home:testDebugUnitTest :feature:entry:testDebugUnitTest :feature:bills:testDebugUnitTest --no-daemon
+        run: ./gradlew :feature:home:testDebugUnitTest :feature:entry:testDebugUnitTest :feature:bills:testDebugUnitTest :feature:stats:testDebugUnitTest :feature:assets:testDebugUnitTest :feature:import:testDebugUnitTest :feature:manage:testDebugUnitTest --no-daemon
 
       - name: Fast Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon

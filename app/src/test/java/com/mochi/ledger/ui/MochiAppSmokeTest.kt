@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.mochi.ledger.MainActivity
 import com.mochi.ledger.MochiApplication
@@ -38,11 +37,11 @@ class MochiAppSmokeTest {
             object : Statement() {
                 override fun evaluate() {
                     val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-                    app.resetDatabaseForTests()
+                    resetMochiForTest(app)
                     try {
                         base.evaluate()
                     } finally {
-                        app.resetDatabaseForTests()
+                        resetMochiForTest(app)
                     }
                 }
             }
@@ -156,10 +155,9 @@ class MochiAppSmokeTest {
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("确定").fetchSemanticsNodes().isNotEmpty()
         }
-        val vm = ViewModelProvider(rule.activity)[MochiViewModel::class.java]
         runBlocking {
             val ledger = app.repository.ledgersNow().first()
-            vm.addEntry(
+            app.repository.addEntry(
                 NewEntry(
                     ledgerId = ledger.id,
                     type = EntryType.EXPENSE,
@@ -169,6 +167,9 @@ class MochiAppSmokeTest {
                     merchant = "覆盖层反馈验证",
                 ),
             )
+            app.sessionState.invalidateStats()
+            app.sessionState.notifyDataMutated()
+            app.sessionState.emitMessage("已记")
         }
         rule.waitUntil(5_000) {
             rule.onAllNodesWithText("已记").fetchSemanticsNodes().isNotEmpty()

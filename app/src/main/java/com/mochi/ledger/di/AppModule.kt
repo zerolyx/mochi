@@ -1,10 +1,12 @@
 package com.mochi.ledger.di
 
 import android.content.Context
+import com.mochi.ledger.data.RecurringReminderTrigger
 import com.mochi.ledger.data.WidgetRefresher
 import com.mochi.ledger.domain.CoroutineDispatchers
 import com.mochi.ledger.domain.MochiClock
 import com.mochi.ledger.domain.SystemMochiClock
+import com.mochi.ledger.notification.RecurringReminderScheduler
 import com.mochi.ledger.widget.MochiWidgetProvider
 import dagger.Module
 import dagger.Provides
@@ -34,4 +36,9 @@ object AppModule {
     @Singleton
     fun provideWidgetRefresher(@ApplicationContext context: Context): WidgetRefresher =
         WidgetRefresher { runCatching { MochiWidgetProvider.refresh(context) } }
+
+    @Provides
+    @Singleton
+    fun provideRecurringReminderTrigger(@ApplicationContext context: Context): RecurringReminderTrigger =
+        RecurringReminderTrigger { RecurringReminderScheduler.checkNow(context) }
 }

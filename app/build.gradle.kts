@@ -134,6 +134,10 @@ dependencies {
     implementation(project(":feature:home"))
     implementation(project(":feature:entry"))
     implementation(project(":feature:bills"))
+    implementation(project(":feature:stats"))
+    implementation(project(":feature:assets"))
+    implementation(project(":feature:import"))
+    implementation(project(":feature:manage"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)

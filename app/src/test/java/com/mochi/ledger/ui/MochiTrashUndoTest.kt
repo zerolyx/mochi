@@ -5,9 +5,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mochi.ledger.MochiApplication
+import com.mochi.ledger.data.AccountRepository
+import com.mochi.ledger.data.AccountingCore
+import com.mochi.ledger.data.EntryRepository
 import com.mochi.ledger.data.EntrySource
 import com.mochi.ledger.data.EntryType
+import com.mochi.ledger.data.LedgerRepository
 import com.mochi.ledger.domain.NewEntry
+import com.mochi.ledger.feature.bills.BillsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -53,13 +58,24 @@ class MochiTrashUndoTest {
         linkedEntryId = linkedEntryId,
     )
 
+    private fun createViewModels(): Pair<AppShellViewModel, BillsViewModel> {
+        val db = app.database
+        val core = AccountingCore(db)
+        val ledgerRepo = LedgerRepository(db, core)
+        val accountRepo = AccountRepository(db, core)
+        val entryRepo = EntryRepository(db, core)
+        val shell = AppShellViewModel(ledgerRepo, accountRepo, entryRepo, app.sessionState)
+        val bills = BillsViewModel(ledgerRepo, accountRepo, entryRepo, app.sessionState)
+        return shell to bills
+    }
+
     @Test
     fun singleDeleteUndoRestoresOriginalIdAndBalance() = runTest {
-        app.resetDatabaseForTests()
+        resetMochiForTest(app, clearPrefs = true)
         val prefs = app.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        var vm: MochiViewModel? = null
+        var shellVm: AppShellViewModel? = null
+        var billsVm: BillsViewModel? = null
         try {
             val repo = app.repository
             repo.ensureSeed()
@@ -70,35 +86,36 @@ class MochiTrashUndoTest {
             val afterAdd = repo.account(wallet.id)!!.balanceMinor
             assertEquals(opening - 1_800, afterAdd)
 
-            val viewModel = MochiViewModel(app).also { vm = it }
-            viewModel.ready.first { it }
-            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.trashUndoPrompts.first() }
-            assertTrue(viewModel.deleteEntry(id).isSuccess)
+            val (shell, bills) = createViewModels().also { (s, b) -> shellVm = s; billsVm = b }
+            shell.ready.first { it }
+            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { shell.trashUndoPrompts.first() }
+            assertTrue(bills.deleteEntry(id).isSuccess)
             val emitted = prompt.await()
             assertEquals(listOf(repo.trashEntries().single().groupKey), emitted.groupKeys)
             assertEquals("已移入回收站 1 笔", emitted.message)
             assertNull(repo.entry(id))
             assertEquals(opening, repo.account(wallet.id)!!.balanceMinor)
 
-            assertTrue(viewModel.undoTrash(emitted).isSuccess)
+            assertTrue(shell.undoTrash(emitted).isSuccess)
             assertNotNull(repo.entry(id))
             assertEquals(afterAdd, repo.account(wallet.id)!!.balanceMinor)
             assertTrue(repo.trashEntries().isEmpty())
         } finally {
-            vm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            billsVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            shellVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
             Dispatchers.resetMain()
             prefs.edit().clear().commit()
-            app.resetDatabaseForTests()
+            resetMochiForTest(app)
         }
     }
 
     @Test
     fun batchDeleteUndoRestoresDeletedOnlyAndKeepsImported() = runTest {
-        app.resetDatabaseForTests()
+        resetMochiForTest(app, clearPrefs = true)
         val prefs = app.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        var vm: MochiViewModel? = null
+        var shellVm: AppShellViewModel? = null
+        var billsVm: BillsViewModel? = null
         try {
             val repo = app.repository
             repo.ensureSeed()
@@ -111,10 +128,10 @@ class MochiTrashUndoTest {
             )
             val before = repo.account(wallet.id)!!.balanceMinor
 
-            val viewModel = MochiViewModel(app).also { vm = it }
-            viewModel.ready.first { it }
-            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.trashUndoPrompts.first() }
-            val outcome = viewModel.batchDelete(listOf(first, second, imported)).getOrThrow()
+            val (shell, bills) = createViewModels().also { (s, b) -> shellVm = s; billsVm = b }
+            shell.ready.first { it }
+            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { shell.trashUndoPrompts.first() }
+            val outcome = bills.batchDelete(listOf(first, second, imported)).getOrThrow()
             assertEquals(2, outcome.changed)
             assertEquals(1, outcome.skipped)
             assertEquals(2, outcome.groupKeys.size)
@@ -126,27 +143,28 @@ class MochiTrashUndoTest {
             assertNotNull(repo.entry(imported))
             assertEquals(before + 3_000, repo.account(wallet.id)!!.balanceMinor)
 
-            assertTrue(viewModel.undoTrash(emitted).isSuccess)
+            assertTrue(shell.undoTrash(emitted).isSuccess)
             assertNotNull(repo.entry(first))
             assertNotNull(repo.entry(second))
             assertNotNull(repo.entry(imported))
             assertEquals(before, repo.account(wallet.id)!!.balanceMinor)
             assertTrue(repo.trashEntries().isEmpty())
         } finally {
-            vm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            billsVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            shellVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
             Dispatchers.resetMain()
             prefs.edit().clear().commit()
-            app.resetDatabaseForTests()
+            resetMochiForTest(app)
         }
     }
 
     @Test
     fun linkedRefundIsTrashedAndRestoredWithOriginalAsOneGroup() = runTest {
-        app.resetDatabaseForTests()
+        resetMochiForTest(app, clearPrefs = true)
         val prefs = app.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        var vm: MochiViewModel? = null
+        var shellVm: AppShellViewModel? = null
+        var billsVm: BillsViewModel? = null
         try {
             val repo = app.repository
             repo.ensureSeed()
@@ -165,10 +183,10 @@ class MochiTrashUndoTest {
             )
             val before = repo.account(wallet.id)!!.balanceMinor
 
-            val viewModel = MochiViewModel(app).also { vm = it }
-            viewModel.ready.first { it }
-            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { viewModel.trashUndoPrompts.first() }
-            assertTrue(viewModel.deleteEntry(original).isSuccess)
+            val (shell, bills) = createViewModels().also { (s, b) -> shellVm = s; billsVm = b }
+            shell.ready.first { it }
+            val prompt = async(UnconfinedTestDispatcher(testScheduler)) { shell.trashUndoPrompts.first() }
+            assertTrue(bills.deleteEntry(original).isSuccess)
             val emitted = prompt.await()
             assertEquals(1, emitted.groupKeys.size)
             val trashed = repo.trashEntries()
@@ -178,17 +196,18 @@ class MochiTrashUndoTest {
             assertNull(repo.entry(refund))
             assertEquals(before + 3_000, repo.account(wallet.id)!!.balanceMinor)
 
-            assertTrue(viewModel.undoTrash(emitted).isSuccess)
+            assertTrue(shell.undoTrash(emitted).isSuccess)
             assertNotNull(repo.entry(original))
             assertNotNull(repo.entry(refund))
             assertEquals(original, repo.entry(refund)!!.linkedEntryId)
             assertEquals(before, repo.account(wallet.id)!!.balanceMinor)
             assertTrue(repo.trashEntries().isEmpty())
         } finally {
-            vm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            billsVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
+            shellVm?.viewModelScope?.coroutineContext?.job?.cancelAndJoin()
             Dispatchers.resetMain()
             prefs.edit().clear().commit()
-            app.resetDatabaseForTests()
+            resetMochiForTest(app)
         }
     }
 }

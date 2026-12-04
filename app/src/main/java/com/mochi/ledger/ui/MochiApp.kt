@@ -36,7 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -51,10 +51,14 @@ import com.mochi.ledger.core.navigation.MochiRoute
 import com.mochi.ledger.core.navigation.StatsDrillCodec
 import com.mochi.ledger.data.AppLockStore
 import com.mochi.ledger.data.EntryUndoPrompt
+import com.mochi.ledger.data.MochiSessionState
 import com.mochi.ledger.data.TrashUndoPrompt
 import com.mochi.ledger.domain.QuickDraftCodec
 import com.mochi.ledger.domain.QuickEntryParser
 import com.mochi.ledger.domain.toDuplicateDraft
+import com.mochi.ledger.feature.assets.AssetsCallbacks
+import com.mochi.ledger.feature.assets.AssetsRoute
+import com.mochi.ledger.feature.billimport.ImportRoute
 import com.mochi.ledger.feature.bills.BillDrillRoute
 import com.mochi.ledger.feature.bills.BillsCallbacks
 import com.mochi.ledger.feature.bills.BillsRoute
@@ -65,10 +69,13 @@ import com.mochi.ledger.feature.entry.EntryRoute
 import com.mochi.ledger.feature.entry.EntryRouteInput
 import com.mochi.ledger.feature.home.HomeCallbacks
 import com.mochi.ledger.feature.home.HomeRoute
-import com.mochi.ledger.ui.assets.AssetsScreen
-import com.mochi.ledger.ui.me.MeDestination
-import com.mochi.ledger.ui.me.MeScreen
-import com.mochi.ledger.ui.stats.StatsScreen
+import com.mochi.ledger.feature.manage.InstallmentsRoute
+import com.mochi.ledger.feature.manage.LoansRoute
+import com.mochi.ledger.feature.manage.MeCallbacks
+import com.mochi.ledger.feature.manage.MeDestination
+import com.mochi.ledger.feature.manage.MeRoute
+import com.mochi.ledger.feature.manage.SavingsRoute
+import com.mochi.ledger.feature.stats.StatsRoute
 import com.mochi.ledger.ui.MochiMotion
 import com.mochi.ledger.ui.animationsEnabled
 import com.mochi.ledger.ui.theme.LocalTones
@@ -89,13 +96,13 @@ fun MochiRoot(
     onShortcutConsumed: () -> Unit = {},
     sharedText: String? = null,
     onSharedTextConsumed: () -> Unit = {},
-    vm: MochiViewModel = viewModel(),
+    vm: AppShellViewModel = hiltViewModel(),
 ) {
     val mode by vm.themeMode.collectAsStateWithLifecycle()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val dark = when (mode) {
-        MochiViewModel.THEME_DARK -> true
-        MochiViewModel.THEME_LIGHT -> false
+        MochiSessionState.THEME_DARK -> true
+        MochiSessionState.THEME_LIGHT -> false
         else -> systemDark
     }
     MochiTheme(darkTheme = dark) {
@@ -115,7 +122,7 @@ fun MochiRoot(
 
 @Composable
 private fun MochiAppHost(
-    vm: MochiViewModel,
+    vm: AppShellViewModel,
     openRecurring: Boolean,
     onOpenedRecurring: () -> Unit,
     openAssets: Boolean,
@@ -184,7 +191,6 @@ private fun MochiAppHost(
         ) {
             MochiNavGraph(
                 navController = navController,
-                vm = vm,
                 undoMessage = undoPrompt?.message,
                 onMeSubpageChanged = { meSubpageOpen = it },
                 onUndoFromEntry = {
@@ -270,7 +276,6 @@ private fun MochiChromeScaffold(
 @Composable
 private fun MochiNavGraph(
     navController: NavHostController,
-    vm: MochiViewModel,
     undoMessage: String?,
     onMeSubpageChanged: (Boolean) -> Unit,
     onUndoFromEntry: () -> Unit,
@@ -281,14 +286,13 @@ private fun MochiNavGraph(
         startDestination = MochiRoute.Home,
         modifier = Modifier.fillMaxSize(),
     ) {
-        addPrimaryTabDestinations(navController, vm, onMeSubpageChanged)
-        addSecondaryDestinations(navController, vm, undoMessage, onUndoFromEntry, onDismissUndo)
+        addPrimaryTabDestinations(navController, onMeSubpageChanged)
+        addSecondaryDestinations(navController, undoMessage, onUndoFromEntry, onDismissUndo)
     }
 }
 
 private fun NavGraphBuilder.addPrimaryTabDestinations(
     navController: NavHostController,
-    vm: MochiViewModel,
     onMeSubpageChanged: (Boolean) -> Unit,
 ) {
     composable<MochiRoute.Home> {
@@ -309,34 +313,40 @@ private fun NavGraphBuilder.addPrimaryTabDestinations(
                 },
                 onOpenLedgerManager = { navController.navigate(MochiRoute.MeSubpage(MeDestination.LEDGERS.name)) },
                 onOpenRecurring = { navController.navigate(MochiRoute.MeSubpage(MeDestination.RECURRING.name)) },
-                onOpenImport = { navController.navigate(MochiRoute.MeSubpage(MeDestination.IMPORT.name)) },
+                onOpenImport = { navController.navigate(MochiRoute.Import) },
                 onOpenStats = { navigateToTab(navController, MainTab.STATS) },
                 onOpenBudget = { navController.navigate(MochiRoute.MeSubpage(MeDestination.BUDGET.name)) },
             ),
         )
     }
     composable<MochiRoute.Stats> {
-        StatsScreen(
-            vm = vm,
+        StatsRoute(
             onDrill = { drill -> navController.navigate(MochiRoute.BillDrill(StatsDrillCodec.encode(drill))) },
             backEnabled = true,
         )
     }
     composable<MochiRoute.Assets> {
-        AssetsScreen(
-            vm = vm,
-            onOpenDetail = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+        AssetsRoute(
+            callbacks = AssetsCallbacks(
+                onOpenDetail = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+                onOpenInstallments = { navController.navigate(MochiRoute.Installments) },
+                onOpenLoans = { navController.navigate(MochiRoute.Loans) },
+                onOpenSavings = { navController.navigate(MochiRoute.Savings) },
+            ),
             backEnabled = true,
         )
     }
     composable<MochiRoute.Me> {
-        MeScreen(
-            vm = vm,
-            onOpenAssets = { navigateToTab(navController, MainTab.ASSETS) },
-            onOpenBills = { navController.navigate(MochiRoute.Bills()) },
-            onOpenImportBatch = { batchId -> navController.navigate(MochiRoute.Bills(batchId = batchId)) },
-            onOpenEntry = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
-            onSubpageChanged = onMeSubpageChanged,
+        MeRoute(
+            callbacks = MeCallbacks(
+                onOpenBills = { navController.navigate(MochiRoute.Bills()) },
+                onOpenImport = { navController.navigate(MochiRoute.Import) },
+                onOpenEntry = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+                onOpenEntryDraft = { draft ->
+                    navController.navigate(MochiRoute.EntryEditor(draftJson = QuickDraftCodec.encode(draft)))
+                },
+                onSubpageChanged = onMeSubpageChanged,
+            ),
             backEnabled = true,
         )
     }
@@ -344,7 +354,6 @@ private fun NavGraphBuilder.addPrimaryTabDestinations(
 
 private fun NavGraphBuilder.addSecondaryDestinations(
     navController: NavHostController,
-    vm: MochiViewModel,
     undoMessage: String?,
     onUndoFromEntry: () -> Unit,
     onDismissUndo: () -> Unit,
@@ -352,16 +361,37 @@ private fun NavGraphBuilder.addSecondaryDestinations(
     composable<MochiRoute.MeSubpage> { entry ->
         val route = entry.toRoute<MochiRoute.MeSubpage>()
         val destination = remember(route.destination) { runCatching { MeDestination.valueOf(route.destination) }.getOrNull() }
-        MeScreen(
-            vm = vm,
-            onOpenAssets = { navigateToTab(navController, MainTab.ASSETS) },
-            onOpenBills = { navController.navigate(MochiRoute.Bills()) },
-            onOpenImportBatch = { batchId -> navController.navigate(MochiRoute.Bills(batchId = batchId)) },
-            onOpenEntry = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+        MeRoute(
+            callbacks = MeCallbacks(
+                onOpenBills = { navController.navigate(MochiRoute.Bills()) },
+                onOpenImport = { navController.navigate(MochiRoute.Import) },
+                onOpenEntry = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+                onOpenEntryDraft = { draft ->
+                    navController.navigate(MochiRoute.EntryEditor(draftJson = QuickDraftCodec.encode(draft)))
+                },
+            ),
             destination = destination,
             onDestinationClosed = { navController.popBackStack() },
             backEnabled = true,
         )
+    }
+    composable<MochiRoute.Import> {
+        ImportRoute(
+            onBack = { navController.popBackStack() },
+            onOpenBills = { batchId -> navController.navigate(MochiRoute.Bills(batchId = batchId)) },
+        )
+    }
+    composable<MochiRoute.Installments> {
+        InstallmentsRoute(onBack = { navController.popBackStack() })
+    }
+    composable<MochiRoute.Loans> {
+        LoansRoute(
+            onBack = { navController.popBackStack() },
+            onOpenEntry = { id -> navController.navigate(MochiRoute.EntryDetail(id)) },
+        )
+    }
+    composable<MochiRoute.Savings> {
+        SavingsRoute(onBack = { navController.popBackStack() })
     }
     composable<MochiRoute.Bills> { entry ->
         val route = entry.toRoute<MochiRoute.Bills>()
@@ -431,7 +461,7 @@ private fun NavGraphBuilder.addSecondaryDestinations(
 
 @Composable
 private fun WindowSecurityAndLockEffects(
-    vm: MochiViewModel,
+    vm: AppShellViewModel,
     appLock: Boolean,
     maskAmounts: Boolean,
     sessionUnlocked: Boolean,
@@ -469,7 +499,7 @@ private fun WindowSecureFlagEffect(appLock: Boolean, maskAmounts: Boolean) {
 
 @Composable
 private fun SessionLockLifecycleEffect(
-    vm: MochiViewModel,
+    vm: AppShellViewModel,
     appLock: Boolean,
     sessionUnlocked: Boolean,
 ) {
@@ -519,7 +549,7 @@ private fun UndoAutoDismissEffects(
 
 @Composable
 private fun DeepLinkEffects(
-    vm: MochiViewModel,
+    vm: AppShellViewModel,
     navController: NavHostController,
     appReady: Boolean,
     openRecurring: Boolean,
@@ -549,7 +579,7 @@ private fun DeepLinkEffects(
     LaunchedEffect(shortcut) {
         when (shortcut) {
             "record" -> navController.navigate(MochiRoute.EntryEditor())
-            "import" -> navController.navigate(MochiRoute.MeSubpage(MeDestination.IMPORT.name))
+            "import" -> navController.navigate(MochiRoute.Import)
         }
         if (shortcut != null) onShortcutConsumed()
     }
