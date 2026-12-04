@@ -1,0 +1,24 @@
+plugins {
+    alias(libs.plugins.mochi.android.feature)
+    alias(libs.plugins.detekt)
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    allRules = false
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+}
+
+android {
+    namespace = "com.mochi.ledger.feature.entry"
+}
+
+dependencies {
+    implementation(project(":core:data"))
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}

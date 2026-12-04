@@ -1,29 +1,39 @@
+# Gradle / build
 .gradle/
 .kotlin/
 **/build/
-.idea/
-*.iml
 local.properties
 keystore.properties
 release-keystore/
 *.jks
 *.keystore
-*.p12
-*.apk
-*.aab
-*.db
-*.sqlite*
-*.csv
-*.xlsx
-.env
-.env.*
-.robolectric/
-.workbuddy/
-.playwright-mcp/
-audit/
-deliverables/
+
+# Android Studio / IDE
+.idea/
+*.iml
 captures/
 .externalNativeBuild/
 .cxx/
+
+# Local test cache (Robolectric android-all jar, ~190 MB, auto-resolved when absent)
+.robolectric/
+
+# Local audit artifacts, deliverables, and large binary archives
+audit/
+deliverables/
+docs/*.zip
+docs/*.pdf
+docs/product-handbook-2026-11-11/
+docs/promo/
+# Local screenshot dumps (README screenshots live in docs/screenshots/{light,dark}/ and stay tracked)
+docs/screenshots/*.png
+docs/screenshots/deep-opt-*/
+
+# Tooling scratch directories
+.workbuddy/
+.qoder-credits/
+.playwright-mcp/
+
+# OS
 .DS_Store
 Thumbs.db

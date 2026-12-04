@@ -13,9 +13,11 @@ import androidx.compose.runtime.withFrameNanos
 import com.mochi.ledger.data.backup.LocalBackupScheduler
 import com.mochi.ledger.notification.RecurringReminderScheduler
 import com.mochi.ledger.ui.MochiRoot
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private var openRecurring by mutableStateOf(false)
     private var openAssets by mutableStateOf(false)

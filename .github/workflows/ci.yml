@@ -2,10 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
-    branches: [main]
-  workflow_dispatch:
+    branches: [ main ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,17 +12,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Test, Lint & Build Debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      TZ: Asia/Shanghai
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
@@ -31,39 +25,43 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Core Unit Tests (Domain, Data, Backup, Import)
-        run: >
-          ./gradlew :app:testDebugUnitTest
-          --tests "com.mochi.ledger.domain.*"
-          --tests "com.mochi.ledger.data.*"
-          --tests "com.mochi.ledger.notification.*"
-          --tests "com.mochi.ledger.widget.*"
-          --no-daemon
+      - name: Verify Zero Detekt Baselines
+        run: |
+          if find . -name "*detekt-baseline*" | grep -q .; then
+            echo "Detekt baseline files are forbidden"
+            exit 1
+          fi
 
-      - name: Run Robolectric UI & Screenshot Tests (Advisory)
-        continue-on-error: true
-        run: ./gradlew :app:testDebugUnitTest --tests "com.mochi.ledger.ui.*" --no-daemon
+      - name: Detekt Static Analysis & Ktlint
+        run: ./gradlew detekt --no-daemon
 
-      - name: Run Android Lint
-        run: ./gradlew :app:lintDebug --no-daemon
+      - name: Core Unit Tests
+        run: ./gradlew :core:domain:test :core:database:testDebugUnitTest :core:datastore:testDebugUnitTest :core:data:testDebugUnitTest --no-daemon
 
-      - name: Assemble Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+      - name: Feature Unit Tests
+        run: ./gradlew :feature:home:testDebugUnitTest :feature:entry:testDebugUnitTest :feature:bills:testDebugUnitTest :feature:stats:testDebugUnitTest :feature:assets:testDebugUnitTest :feature:import:testDebugUnitTest :feature:manage:testDebugUnitTest --no-daemon
 
-      - name: Upload Debug APK Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mochi-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
-          if-no-files-found: ignore
+      - name: Fast App Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Upload Lint Report Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mochi-lint-report
-          path: app/build/reports/lint-results-debug.html
-          retention-days: 14
-          if-no-files-found: ignore
+      - name: Screenshot Tests
+        run: ./gradlew :app:testDebugUnitTest -PonlyScreenshots=true --no-daemon
+
+      - name: Android Lint, Tests Compile & APKs
+        run: ./gradlew lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin :benchmark:assembleBenchmarkRelease --no-daemon
+
+      - name: Release Build & Privacy Verification
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon
+          MANIFEST="app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+          if grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            echo "Unexpected INTERNET permission in release manifest!"
+            exit 1
+          fi
+          grep -q 'android:allowBackup="false"' "$MANIFEST"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          unzip -l "$APK" | grep -q "assets/dexopt/baseline.prof"
+          if unzip -l "$APK" | grep -q "version-control-info.textproto"; then
+            echo "Unexpected version-control-info.textproto in release APK!"
+            exit 1
+          fi

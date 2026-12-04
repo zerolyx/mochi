@@ -120,7 +120,10 @@ class LegacyBackupImporterTest {
                 listOf(listOf("l1", "日常", "旧账本", at, 0)),
             ),
             "account" to t(
-                listOf("id", "displayName", "accountType", "subtype", "openingBalanceMinor", "openingDate", "includeInNetWorth", "createdAt", "archived", "sortOrder"),
+                listOf(
+                    "id", "displayName", "accountType", "subtype", "openingBalanceMinor",
+                    "openingDate", "includeInNetWorth", "createdAt", "archived", "sortOrder",
+                ),
                 listOf(
                     listOf("acc-asset", "银行卡", "asset", "bank", 10000, opening, 1, at, 0, 0),
                     listOf("acc-liability", "信用卡", "liability", "credit_card", 5000, opening, 0, at, 0, 1),
@@ -131,11 +134,21 @@ class LegacyBackupImporterTest {
                 listOf(listOf("cat-food", "l1", null, "expense", "餐饮", "food", 0, 0, 0, at)),
             ),
             "ledger_entry" to t(
-                listOf("id", "ledgerId", "entryType", "amountMinor", "categoryId", "primaryAccountId", "counterAccountId", "occurredAt", "merchant", "note", "source", "externalKey", "importBatchId", "createdAt", "updatedAt"),
+                listOf(
+                    "id", "ledgerId", "entryType", "amountMinor", "categoryId",
+                    "primaryAccountId", "counterAccountId", "occurredAt", "merchant",
+                    "note", "source", "externalKey", "importBatchId", "createdAt", "updatedAt",
+                ),
                 listOf(
                     listOf("e-expense", "l1", "expense", 1800, "cat-food", "acc-asset", null, e1, "食堂", "", "manual", null, null, at, at),
-                    listOf("e-transfer", "l1", "transfer", 1000, null, "acc-asset", "acc-liability", e2, "还款", "", "manual", null, null, at, at),
-                    listOf("e-date", "l1", "expense", 500, "cat-food", "acc-asset", null, e3, "只有日期", "", "import", "ext-1", "batch-old", at, at),
+                    listOf(
+                        "e-transfer", "l1", "transfer", 1000, null, "acc-asset",
+                        "acc-liability", e2, "还款", "", "manual", null, null, at, at,
+                    ),
+                    listOf(
+                        "e-date", "l1", "expense", 500, "cat-food", "acc-asset",
+                        null, e3, "只有日期", "", "import", "ext-1", "batch-old", at, at,
+                    ),
                 ),
             ),
             "account_movement" to t(
@@ -154,8 +167,17 @@ class LegacyBackupImporterTest {
                 ),
             ),
             "recurring_rule" to t(
-                listOf("id", "ledgerId", "name", "entryType", "amountMinor", "categoryId", "primaryAccountId", "counterAccountId", "merchant", "note", "frequency", "intervalCount", "startAt", "endAt", "nextDueAt", "paused", "createdAt"),
-                listOf(listOf("r1", "l1", "房租", "expense", 30000, "cat-food", "acc-asset", null, "", "", "monthly", 1, opening, null, opening, 0, at)),
+                listOf(
+                    "id", "ledgerId", "name", "entryType", "amountMinor", "categoryId",
+                    "primaryAccountId", "counterAccountId", "merchant", "note",
+                    "frequency", "intervalCount", "startAt", "endAt", "nextDueAt", "paused", "createdAt",
+                ),
+                listOf(
+                    listOf(
+                        "r1", "l1", "房租", "expense", 30000, "cat-food",
+                        "acc-asset", null, "", "", "monthly", 1, opening, null, opening, 0, at,
+                    ),
+                ),
             ),
             "recurring_occurrence" to t(
                 listOf("id", "ruleId", "dueAt", "status", "entryId", "createdAt"),
@@ -170,7 +192,10 @@ class LegacyBackupImporterTest {
                 listOf(listOf("s1", "g1", "e-transfer", 1000, at)),
             ),
             "reimbursement" to t(
-                listOf("id", "ledgerId", "entryId", "accountId", "amountMinor", "title", "note", "status", "settledEntryId", "settledAt", "createdAt"),
+                listOf(
+                    "id", "ledgerId", "entryId", "accountId", "amountMinor",
+                    "title", "note", "status", "settledEntryId", "settledAt", "createdAt",
+                ),
                 listOf(listOf("rm1", "l1", "e-expense", "acc-asset", 1800, "垫付", "", "settled", "e-transfer", at, at)),
             ),
             "balance_adjustment" to t(
@@ -187,12 +212,30 @@ class LegacyBackupImporterTest {
             listOf(listOf("rs1", "rm1", "e-transfer", "acc-asset", 1800, at, at)),
         )
         base["import_batch"] = t(
-            listOf("id", "ledgerId", "source", "fileName", "fileSha256", "status", "createdAt", "totalRows", "parsedRows", "importedCount", "excludedCount", "duplicateCount", "errorCount", "undoneAt", "undoneCount"),
+            listOf(
+                "id", "ledgerId", "source", "fileName", "fileSha256", "status",
+                "createdAt", "totalRows", "parsedRows", "importedCount",
+                "excludedCount", "duplicateCount", "errorCount", "undoneAt", "undoneCount",
+            ),
             listOf(listOf("ib1", "l1", "wechat", "账单.csv", "sha", "committed", at, 3, 3, 2, 0, 1, 0, 0, 0)),
         )
         base["import_row"] = t(
-            listOf("id", "batchId", "rowIndex", "rawLine", "occurredAt", "amountMinor", "direction", "counterparty", "product", "rawCategory", "paymentMethod", "kind", "entryType", "accountId", "counterAccountId", "categoryId", "finalMerchant", "finalNote", "finalCategoryName", "finalAccountName", "finalCounterAccountName", "linkedEntryId", "status", "issue", "detail", "entryId", "undoStatus"),
-            listOf(listOf("ir1", "ib1", 1, "2026-01-05,食堂", at, 500, "支出", "食堂", "午饭", "餐饮", "银行卡", "expense", "expense", "acc-asset", null, "cat-food", "食堂", "午饭", "餐饮", "银行卡", null, null, "imported", "", "", "e-date", "none")),
+            listOf(
+                "id", "batchId", "rowIndex", "rawLine", "occurredAt", "amountMinor",
+                "direction", "counterparty", "product", "rawCategory", "paymentMethod",
+                "kind", "entryType", "accountId", "counterAccountId", "categoryId",
+                "finalMerchant", "finalNote", "finalCategoryName", "finalAccountName",
+                "finalCounterAccountName", "linkedEntryId", "status", "issue",
+                "detail", "entryId", "undoStatus",
+            ),
+            listOf(
+                listOf(
+                    "ir1", "ib1", 1, "2026-01-05,食堂", at, 500, "支出", "食堂",
+                    "午饭", "餐饮", "银行卡", "expense", "expense", "acc-asset", null,
+                    "cat-food", "食堂", "午饭", "餐饮", "银行卡", null, null,
+                    "imported", "", "", "e-date", "none",
+                ),
+            ),
         )
         base["tag"] = t(
             listOf("id", "ledgerId", "name", "colorKey", "sortOrder", "createdAt"),

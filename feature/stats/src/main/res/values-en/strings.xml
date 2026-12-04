@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stats_title">Stats</string>
+    <string name="stats_methodology_title">Accounting Scope</string>
+    <string name="stats_methodology_body">Includes normal expenses and income. Transfers, loan principal, and reimbursements are excluded; linked refunds offset original expenses.</string>
+    <string name="stats_export_cd">Export summary image</string>
+    <string name="stats_filter_cd">Filter</string>
+    <string name="stats_prev_period_cd">Previous period</string>
+    <string name="stats_next_period_cd">Next period</string>
+    <string name="stats_back_current_period">Current</string>
+    <string name="stats_clear_filter">Clear</string>
+    <string name="stats_retry">Retry</string>
+</resources>

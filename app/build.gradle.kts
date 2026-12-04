@@ -1,17 +1,26 @@
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
-}
-
 import java.io.File
 import java.util.Properties
 
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.mochi.android.hilt)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.androidx.baselineprofile)
+}
+
 val robolectricJarDir: File = rootProject.layout.projectDirectory.dir(".robolectric").asFile
 val useChinaMirrors = providers.gradleProperty("useChinaMirrors").orNull?.toBoolean() == true
-// 发布签名只从本机 keystore.properties 读取；文件不入仓库。
-val keystorePropertiesFile = rootProject.file("keystore.properties")
+val includeScreenshots = providers.gradleProperty("includeScreenshots").orNull?.toBoolean() == true
+val onlyScreenshots = providers.gradleProperty("onlyScreenshots").orNull?.toBoolean() == true
+
+// 发布签名仅从环境变量指定路径或被忽略的本机 keystore.properties 读取，绝不入仓库。
+val keystorePropertiesFile = System.getenv("MOCHI_KEYSTORE_PROPERTIES")
+    ?.takeIf { it.isNotBlank() }
+    ?.let(::File)
+    ?: rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
@@ -20,8 +29,19 @@ val keystoreProperties = Properties().apply {
 val hasReleaseKeystore = keystorePropertiesFile.exists() &&
     keystoreProperties.getProperty("storeFile")?.isNotBlank() == true
 
-ksp {
-    arg("room.schemaLocation", projectDir.resolve("schemas").absolutePath)
+detekt {
+    buildUponDefaultConfig = true
+    allRules = false
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+}
+
+composeCompiler {
+    stabilityConfigurationFile.set(rootProject.layout.projectDirectory.file("config/compose/stability.conf"))
+    if (providers.gradleProperty("enableComposeCompilerMetrics").orNull?.toBoolean() == true) {
+        val outDir = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination.set(outDir)
+        reportsDestination.set(outDir)
+    }
 }
 
 android {
@@ -48,10 +68,20 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
+    dependenciesInfo {
+        // F-Droid 可复现构建要求移除加密的依赖元数据块
+        includeInApk = false
+        includeInBundle = false
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                val rawStoreFile = keystoreProperties.getProperty("storeFile")
+                val resolvedStore = File(rawStoreFile).let { candidate ->
+                    if (candidate.isAbsolute) candidate else keystorePropertiesFile.parentFile.resolve(rawStoreFile)
+                }
+                storeFile = resolvedStore
                 storePassword = keystoreProperties.getProperty("storePassword")
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
@@ -67,6 +97,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            vcsInfo { include = false }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else null
         }
@@ -77,8 +108,12 @@ android {
     }
 
     lint {
-        // Compose 1.7 Lint false positive when assigning `value = withContext(...)` inside produceState
-        disable += "ProduceStateDoesNotAssignValue"
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
+
+    sourceSets {
+        getByName("androidTest").assets.srcDir(rootProject.file("core/database/schemas"))
     }
 
     testOptions {
@@ -93,47 +128,83 @@ android {
                 if (useChinaMirrors) {
                     it.systemProperty("robolectric.dependency.repo.url", "https://maven.aliyun.com/repository/central")
                 }
+                if (onlyScreenshots) {
+                    it.forkEvery = 1
+                }
+                it.useJUnit {
+                    when {
+                        onlyScreenshots -> includeCategories("com.mochi.ledger.test.ScreenshotTest")
+                        !includeScreenshots -> excludeCategories("com.mochi.ledger.test.ScreenshotTest")
+                    }
+                }
             }
         }
     }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(project(":core:domain"))
+    implementation(project(":core:navigation"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:datastore"))
+    implementation(project(":core:database"))
+    implementation(project(":core:data"))
+    implementation(project(":core:ui"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:entry"))
+    implementation(project(":feature:bills"))
+    implementation(project(":feature:stats"))
+    implementation(project(":feature:assets"))
+    implementation(project(":feature:import"))
+    implementation(project(":feature:manage"))
+
+    val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
     testImplementation(composeBom)
     androidTestImplementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.activity:activity-compose:1.10.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation("androidx.room:room-runtime:2.7.1")
-    implementation("androidx.room:room-ktx:2.7.1")
-    ksp("androidx.room:room-compiler:2.7.1")
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
+    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":benchmark"))
+    detektPlugins(libs.detekt.formatting)
 
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.compose.ui.test.manifest)
 
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
-    testImplementation("androidx.test:core:1.6.1")
-    testImplementation("androidx.test.ext:junit:1.2.1")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.espresso.core)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
 
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
 }

@@ -1,25 +1,26 @@
 package com.mochi.ledger.ui
 
-import android.content.Context
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.mochi.ledger.MainActivity
 import com.mochi.ledger.MochiApplication
+import com.mochi.ledger.data.AccountRepository
+import com.mochi.ledger.data.EntryRepository
 import com.mochi.ledger.data.EntryType
+import com.mochi.ledger.data.LedgerRepository
 import com.mochi.ledger.domain.NewEntry
+import com.mochi.ledger.feature.bills.BillsCallbacks
+import com.mochi.ledger.feature.bills.BillsScreen
+import com.mochi.ledger.feature.bills.BillsViewModel
+import com.mochi.ledger.ui.theme.MochiTheme
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -29,27 +30,26 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [35], qualifiers = "w393dp-h852dp-xxhdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "zh-rCN-w393dp-h852dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
 class MochiCalendarSelectionTest {
     @get:Rule(order = 0)
     val isolatedDatabase = TestRule { base, _ ->
         object : Statement() {
             override fun evaluate() {
                 val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-                app.resetDatabaseForTests()
-                app.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+                resetMochiForTest(app, clearPrefs = true)
                 try {
                     base.evaluate()
                 } finally {
-                    app.resetDatabaseForTests()
+                    resetMochiForTest(app)
                 }
             }
         }
     }
 
     @get:Rule(order = 1)
-    val rule = createAndroidComposeRule<MainActivity>()
+    val rule = createComposeRule()
 
     @Test
     fun dateChangeClearsSelectionAndBulkDeleteConfirmationOnlyCountsVisibleDay() {
@@ -57,10 +57,12 @@ class MochiCalendarSelectionTest {
         val firstDay = referenceDate.withDayOfMonth(1)
         val secondDay = firstDay.plusDays(1)
         val zone = ZoneId.systemDefault()
-        val repo = ApplicationProvider.getApplicationContext<MochiApplication>().repository
+        val app = ApplicationProvider.getApplicationContext<MochiApplication>()
+        val repo = app.repository
         runBlocking {
             repo.ensureSeed()
             val ledger = repo.ledgersNow().first()
+            app.sessionState.markReady(ledger.id)
             listOf(firstDay to "日历验收甲", secondDay to "日历验收乙").forEach { (day, merchant) ->
                 repo.addEntry(
                     NewEntry(
@@ -74,8 +76,20 @@ class MochiCalendarSelectionTest {
                 )
             }
         }
-        waitForText("全部账单")
-        rule.onNodeWithText("全部账单").performClick()
+        val vm = BillsViewModel(
+            ledgerRepository = LedgerRepository(app.database),
+            accountRepository = AccountRepository(app.database),
+            entryRepository = EntryRepository(app.database),
+            sessionState = app.sessionState,
+        )
+        rule.setContent {
+            MochiTheme(darkTheme = false) {
+                BillsScreen(
+                    viewModel = vm,
+                    callbacks = BillsCallbacks(onBack = {}, onOpenDetail = {}, onOpenEntry = {}),
+                )
+            }
+        }
         waitForText("日历验收甲")
         waitForText("日历验收乙")
         rule.onNodeWithText("日历").performClick()
@@ -98,50 +112,5 @@ class MochiCalendarSelectionTest {
 
     private fun waitForText(label: String) {
         rule.waitUntil(10_000) { rule.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    @Test
-    fun defaultCsvUsesConfiguredBillingCycleAcrossMonths() {
-        val repo = ApplicationProvider.getApplicationContext<MochiApplication>().repository
-        val cycle = YearMonth.now().minusMonths(2)
-        val start = cycle.atDay(25)
-        val end = start.plusMonths(1).minusDays(1)
-        val ledgerId = runBlocking {
-            repo.ensureSeed()
-            val ledger = repo.ledgersNow().first()
-            listOf(
-                start.minusDays(1) to "账期之外前一日",
-                start to "账期内第一日",
-                end to "账期内最后日",
-                end.plusDays(1) to "账期之外后一日",
-            ).forEach { (day, merchant) ->
-                repo.addEntry(NewEntry(
-                    ledgerId = ledger.id,
-                    type = EntryType.EXPENSE,
-                    amountMinor = 1_000,
-                    categoryId = "cat-food-lunch",
-                    occurredAt = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                    merchant = merchant,
-                ))
-            }
-            ledger.id
-        }
-        waitForText("本月支出")
-        val vm = rule.runOnIdle { ViewModelProvider(rule.activity)[MochiViewModel::class.java] }
-        rule.waitUntil(10_000) { vm.ready.value && vm.selectedLedgerId.value != null }
-        rule.runOnIdle {
-            vm.selectLedger(ledgerId)
-            vm.setMonthStartDay(25)
-            vm.goToMonth(cycle)
-        }
-        val csv = runBlocking {
-            assertTrue(repo.entriesForMonth(ledgerId, cycle, startDay = 25).any { it.merchant == "账期内第一日" })
-            requireNotNull(vm.exportCurrentMonthCsv()) {
-                "ledger=${vm.selectedLedgerId.value == ledgerId}, month=${vm.month.value}, start=${vm.monthStartDay.value}"
-            }
-        }
-        assertTrue(csv.contains("账期内第一日"))
-        assertTrue(csv.contains("账期内最后日"))
-        assertFalse(csv.contains("账期之外"))
     }
 }

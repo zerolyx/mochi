@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">mochi</string>
+    <string name="shortcut_record_short">Record</string>
+    <string name="shortcut_record_long">Open Entry Editor</string>
+    <string name="shortcut_import_short">Import</string>
+    <string name="shortcut_import_long">Import WeChat or Alipay statements</string>
+    <string name="widget_title">Mochi Monthly Spend</string>
+    <string name="widget_open">Open Mochi</string>
+    <string name="widget_hint">Tap to record</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_stats">Stats</string>
+    <string name="nav_assets">Assets</string>
+    <string name="nav_me">Me</string>
+    <string name="nav_quick_record_cd">Quick Record</string>
+    <string name="nav_undo">Undo</string>
+    <string name="nav_close_cd">Close</string>
+    <string name="lock_title">Enter PIN</string>
+    <string name="lock_subtitle">Protect your ledger privacy</string>
+    <string name="lock_backspace_cd">Backspace</string>
+    <string name="lock_wrong_pin">Incorrect PIN, try again</string>
+    <string name="lock_cooldown_format">Too many attempts, try again in %1$d s</string>
+</resources>
