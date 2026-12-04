@@ -1045,11 +1045,10 @@ class MochiRepositoryTest {
         assertTrue(repo.recentOperations().any { it.kind == "installment_error" && it.detail.contains("失败分期") })
     }
 
-
     @Test
     fun recentEntriesFlowIsBoundedToFiveAndNewestFirst() = runBlocking {
         repeat(7) { index ->
-            repo.addEntry(expense(amount = 1_000L + index, day = index + 1, note = "n"+ (index + 1)))
+            repo.addEntry(expense(amount = 1_000L + index, day = index + 1, note = "n" + (index + 1)))
         }
         val recent = repo.observeRecentEntries(listOf(ledgerId()), 5).first()
         assertEquals(5, recent.size)
@@ -1801,4 +1800,3 @@ class MochiRepositoryTest {
         assertNull(CreditLimitStore.get(ctx, "acc-credit-test"))
     }
 }
-

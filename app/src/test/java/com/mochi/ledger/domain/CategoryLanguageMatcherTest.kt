@@ -5,6 +5,7 @@ import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.data.ImportCategoryRule
 import com.mochi.ledger.data.bill.BillCategoryClassifier
+import com.mochi.ledger.data.bill.BillCategoryInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -78,18 +79,22 @@ class CategoryLanguageMatcherTest {
         categories: List<CategoryEntity> = catalog,
         rules: List<ImportCategoryRule> = emptyList(),
         history: Map<String, String> = emptyMap(),
-    ): CategoryEntity = requireNotNull(BillCategoryClassifier.classify(
-        merchant = merchant,
-        item = item,
-        noteRaw = "",
-        rawType = if (type == EntryType.INCOME) "转账" else "商户消费",
-        type = type,
-        amountMinor = 3800,
-        occurredAt = 0,
-        timeKnown = false,
-        zone = zone,
-        categories = categories,
-        historyHints = history,
-        customRules = rules,
-    ))
+    ): CategoryEntity = requireNotNull(
+        BillCategoryClassifier.classify(
+            BillCategoryInput(
+                merchant = merchant,
+                item = item,
+                noteRaw = "",
+                rawType = if (type == EntryType.INCOME) "转账" else "商户消费",
+                type = type,
+                amountMinor = 3800,
+                occurredAt = 0,
+                timeKnown = false,
+                zone = zone,
+                categories = categories,
+                historyHints = history,
+                customRules = rules,
+            ),
+        ),
+    )
 }

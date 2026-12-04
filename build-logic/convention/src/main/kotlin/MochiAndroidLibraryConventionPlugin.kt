@@ -4,6 +4,7 @@ import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.dependencies
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 import java.io.File
@@ -64,6 +65,9 @@ class MochiAndroidLibraryConventionPlugin : Plugin<Project> {
                 buildUponDefaultConfig = true
                 allRules = false
                 config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+            }
+            dependencies {
+                add("detektPlugins", libs.findLibrary("detekt-formatting").get())
             }
         }
     }

@@ -433,5 +433,4 @@ internal class GlyphScope(
             this@GlyphScope.block()
         }
     }
-
 }

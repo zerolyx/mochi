@@ -42,11 +42,16 @@ object TableReader {
     }
 
     fun decodeText(bytes: ByteArray): String {
-        val start = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+        val start = if (hasUtf8Bom(bytes)) 3 else 0
         val slice = if (start == 0) bytes else bytes.copyOfRange(start, bytes.size)
         return decodeStrict(slice, Charsets.UTF_8)
             ?: decodeStrict(slice, Charset.forName("GB18030"))
             ?: String(slice, Charsets.UTF_8)
+    }
+
+    private fun hasUtf8Bom(bytes: ByteArray): Boolean {
+        if (bytes.size < 3) return false
+        return bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
     }
 
     private fun decodeStrict(bytes: ByteArray, charset: Charset): String? = runCatching {
@@ -56,61 +61,69 @@ object TableReader {
         decoder.decode(ByteBuffer.wrap(bytes)).toString()
     }.getOrElse { if (it is CharacterCodingException) null else throw it }
 
-    fun parseCsv(text: String): List<List<String>> {
-        val delimiter = detectDelimiter(text)
-        val rows = mutableListOf<List<String>>()
+    private class CsvState {
         var row = mutableListOf<String>()
         val field = StringBuilder()
         var quoted = false
         var index = 0
-        while (index < text.length) {
-            val ch = text[index]
-            if (quoted) {
-                when {
-                    ch == '"' && index + 1 < text.length && text[index + 1] == '"' -> {
-                        field.append('"')
-                        index += 2
-                    }
-                    ch == '"' -> {
-                        quoted = false
-                        index++
-                    }
-                    else -> {
-                        field.append(ch)
-                        index++
-                    }
-                }
-            } else {
-                when {
-                    ch == '"' -> {
-                        quoted = true
-                        index++
-                    }
-                    ch == delimiter -> {
-                        row.add(field.toString())
-                        field.setLength(0)
-                        index++
-                    }
-                    ch == '\n' -> {
-                        row.add(field.toString())
-                        field.setLength(0)
-                        rows.add(row)
-                        row = mutableListOf()
-                        index++
-                    }
-                    ch == '\r' -> index++
-                    else -> {
-                        field.append(ch)
-                        index++
-                    }
-                }
-            }
+    }
+
+    fun parseCsv(text: String): List<List<String>> {
+        val delimiter = detectDelimiter(text)
+        val rows = mutableListOf<List<String>>()
+        val state = CsvState()
+        while (state.index < text.length) {
+            if (state.quoted) stepQuoted(text, state) else stepUnquoted(text, delimiter, state, rows)
         }
-        if (field.isNotEmpty() || row.isNotEmpty()) {
-            row.add(field.toString())
-            rows.add(row)
+        if (state.field.isNotEmpty() || state.row.isNotEmpty()) {
+            state.row.add(state.field.toString())
+            rows.add(state.row)
         }
         return rows.map { line -> line.map { it.trim() } }
+    }
+
+    private fun stepQuoted(text: String, state: CsvState) {
+        val ch = text[state.index]
+        when {
+            ch == '"' && state.index + 1 < text.length && text[state.index + 1] == '"' -> {
+                state.field.append('"')
+                state.index += 2
+            }
+            ch == '"' -> {
+                state.quoted = false
+                state.index++
+            }
+            else -> {
+                state.field.append(ch)
+                state.index++
+            }
+        }
+    }
+
+    private fun stepUnquoted(text: String, delimiter: Char, state: CsvState, rows: MutableList<List<String>>) {
+        when (val ch = text[state.index]) {
+            '"' -> {
+                state.quoted = true
+                state.index++
+            }
+            delimiter -> {
+                state.row.add(state.field.toString())
+                state.field.setLength(0)
+                state.index++
+            }
+            '\n' -> {
+                state.row.add(state.field.toString())
+                state.field.setLength(0)
+                rows.add(state.row)
+                state.row = mutableListOf()
+                state.index++
+            }
+            '\r' -> state.index++
+            else -> {
+                state.field.append(ch)
+                state.index++
+            }
+        }
     }
 
     private fun detectDelimiter(text: String): Char {
@@ -150,8 +163,7 @@ object TableReader {
                 when {
                     entry.name == "xl/sharedStrings.xml" -> shared = parseSharedStrings(data)
                     entry.name == "xl/worksheets/sheet1.xml" -> sheet = data
-                    entry.name.startsWith("xl/worksheets/") && entry.name.endsWith(".xml") && fallbackSheet == null ->
-                        fallbackSheet = data
+                    fallbackSheet == null && isWorksheetXml(entry.name) -> fallbackSheet = data
                 }
                 zip.closeEntry()
                 entry = zip.nextEntry
@@ -208,9 +220,10 @@ object TableReader {
         return result
     }
 
-    private fun parseSheet(xml: ByteArray, shared: List<String>): List<List<String>> {
-        val parser = parser(xml)
-        val rows = mutableMapOf<Int, MutableList<String>>()
+    private fun isWorksheetXml(name: String): Boolean =
+        name.startsWith("xl/worksheets/") && name.endsWith(".xml")
+
+    private class SheetState {
         var rowIndex = -1
         var cellColumn = -1
         var cellType = ""
@@ -219,59 +232,85 @@ object TableReader {
         var inValue = false
         var inInline = false
         var inInlineText = false
+    }
+
+    private fun parseSheet(xml: ByteArray, shared: List<String>): List<List<String>> {
+        val parser = parser(xml)
+        val rows = mutableMapOf<Int, MutableList<String>>()
+        val state = SheetState()
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
             when (parser.eventType) {
-                XmlPullParser.START_TAG -> when (parser.name) {
-                    "row" -> {
-                        val r = parser.getAttributeValue(null, "r")?.toIntOrNull()
-                        rowIndex = (r ?: (rowIndex + 2)) - 1
-                    }
-                    "c" -> {
-                        val ref = parser.getAttributeValue(null, "r").orEmpty()
-                        cellColumn = columnIndex(ref)
-                        cellType = parser.getAttributeValue(null, "t").orEmpty()
-                        cellValue = null
-                        inlineText = null
-                    }
-                    "v" -> inValue = true
-                    "is" -> inInline = true
-                    "t" -> if (inInline) inInlineText = true
-                }
+                XmlPullParser.START_TAG -> onSheetStartTag(parser, state)
                 XmlPullParser.TEXT -> {
-                    if (inValue) cellValue = (cellValue ?: "") + parser.text.orEmpty()
-                    if (inInlineText) inlineText = (inlineText ?: "") + parser.text.orEmpty()
+                    if (state.inValue) state.cellValue = (state.cellValue ?: "") + parser.text.orEmpty()
+                    if (state.inInlineText) state.inlineText = (state.inlineText ?: "") + parser.text.orEmpty()
                 }
-                XmlPullParser.END_TAG -> when (parser.name) {
-                    "v" -> inValue = false
-                    "t" -> inInlineText = false
-                    "is" -> inInline = false
-                    "c" -> {
-                        if (rowIndex >= 0 && cellColumn >= 0) {
-                            val text = when (cellType) {
-                                "s" -> cellValue?.toIntOrNull()?.let { shared.getOrNull(it) }.orEmpty()
-                                "inlineStr" -> inlineText.orEmpty()
-                                "b" -> when (cellValue) {
-                                    "1" -> "TRUE"
-                                    "0" -> "FALSE"
-                                    else -> cellValue.orEmpty()
-                                }
-                                else -> cellValue.orEmpty()
-                            }
-                            val line = rows.getOrPut(rowIndex) {
-                                require(rows.size < MAX_ROWS) { "XLSX 行数超过 $MAX_ROWS，请先拆分后再导入" }
-                                mutableListOf()
-                            }
-                            require(cellColumn <= MAX_COLUMNS) { "XLSX 列数超过 $MAX_COLUMNS，拒绝导入" }
-                            while (line.size <= cellColumn) line.add("")
-                            line[cellColumn] = text.trim()
-                        }
-                    }
-                    "row" -> cellColumn = -1
-                }
+                XmlPullParser.END_TAG -> onSheetEndTag(parser, shared, rows, state)
             }
             parser.next()
         }
         return rows.entries.sortedBy { it.key }.map { it.value }
+    }
+
+    private fun onSheetStartTag(parser: XmlPullParser, state: SheetState) {
+        when (parser.name) {
+            "row" -> {
+                val r = parser.getAttributeValue(null, "r")?.toIntOrNull()
+                state.rowIndex = (r ?: (state.rowIndex + 2)) - 1
+            }
+            "c" -> {
+                val ref = parser.getAttributeValue(null, "r").orEmpty()
+                state.cellColumn = columnIndex(ref)
+                state.cellType = parser.getAttributeValue(null, "t").orEmpty()
+                state.cellValue = null
+                state.inlineText = null
+            }
+            "v" -> state.inValue = true
+            "is" -> state.inInline = true
+            "t" -> if (state.inInline) state.inInlineText = true
+        }
+    }
+
+    private fun onSheetEndTag(
+        parser: XmlPullParser,
+        shared: List<String>,
+        rows: MutableMap<Int, MutableList<String>>,
+        state: SheetState,
+    ) {
+        when (parser.name) {
+            "v" -> state.inValue = false
+            "t" -> state.inInlineText = false
+            "is" -> state.inInline = false
+            "c" -> appendCellIfValid(shared, rows, state)
+            "row" -> state.cellColumn = -1
+        }
+    }
+
+    private fun appendCellIfValid(
+        shared: List<String>,
+        rows: MutableMap<Int, MutableList<String>>,
+        state: SheetState,
+    ) {
+        if (state.rowIndex < 0 || state.cellColumn < 0) return
+        val text = resolveCellText(state, shared)
+        val line = rows.getOrPut(state.rowIndex) {
+            require(rows.size < MAX_ROWS) { "XLSX 行数超过 $MAX_ROWS，请先拆分后再导入" }
+            mutableListOf()
+        }
+        require(state.cellColumn <= MAX_COLUMNS) { "XLSX 列数超过 $MAX_COLUMNS，拒绝导入" }
+        while (line.size <= state.cellColumn) line.add("")
+        line[state.cellColumn] = text.trim()
+    }
+
+    private fun resolveCellText(state: SheetState, shared: List<String>): String = when (state.cellType) {
+        "s" -> state.cellValue?.toIntOrNull()?.let { shared.getOrNull(it) }.orEmpty()
+        "inlineStr" -> state.inlineText.orEmpty()
+        "b" -> when (state.cellValue) {
+            "1" -> "TRUE"
+            "0" -> "FALSE"
+            else -> state.cellValue.orEmpty()
+        }
+        else -> state.cellValue.orEmpty()
     }
 
     private fun parser(bytes: ByteArray): XmlPullParser {

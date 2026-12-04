@@ -44,36 +44,39 @@ object RecurringSchedule {
         val end = rule.endDate?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         if (key.startsWith("I:")) {
             val date = runCatching { LocalDate.parse(key.removePrefix("I:")) }.getOrNull() ?: return null
-            if (date.isBefore(start) || (end != null && date.isAfter(end))) return null
-            return date
+            return date.takeIf { isWithinBounds(it, start, end) }
         }
-        val due = when (rule.frequency) {
+        val due = computeScheduledDue(rule, key, start) ?: return null
+        return due.takeIf { isWithinBounds(it, start, end) }
+    }
+
+    private fun isWithinBounds(date: LocalDate, start: LocalDate, end: LocalDate?): Boolean =
+        !date.isBefore(start) && (end == null || !date.isAfter(end))
+
+    private fun computeScheduledDue(rule: RecurringRuleEntity, key: String, start: LocalDate): LocalDate? =
+        when (rule.frequency) {
             "weekly" -> {
                 val parts = key.split("-W")
-                if (parts.size != 2) return null
-                val year = parts[0].toIntOrNull() ?: return null
-                val week = parts[1].toIntOrNull() ?: return null
-                val monday = LocalDate.of(year, 1, 4)
-                    .with(WeekFields.ISO.weekOfWeekBasedYear(), week.toLong())
-                    .with(DayOfWeek.MONDAY)
-                monday.plusDays((start.dayOfWeek.value - 1).toLong())
+                val year = parts.getOrNull(0)?.toIntOrNull()
+                val week = if (parts.size == 2) parts[1].toIntOrNull() else null
+                if (year == null || week == null) {
+                    null
+                } else {
+                    LocalDate.of(year, 1, 4)
+                        .with(WeekFields.ISO.weekOfWeekBasedYear(), week.toLong())
+                        .with(DayOfWeek.MONDAY)
+                        .plusDays((start.dayOfWeek.value - 1).toLong())
+                }
             }
-            "yearly" -> {
-                val year = key.toIntOrNull() ?: return null
+            "yearly" -> key.toIntOrNull()?.let { year ->
                 val month = start.month
                 val day = minOf(start.dayOfMonth, YearMonth.of(year, month).lengthOfMonth())
                 LocalDate.of(year, month, day)
             }
-            else -> {
-                val ym = runCatching { YearMonth.parse(key) }.getOrNull() ?: return null
-                val day = minOf(rule.dayOfMonth, ym.lengthOfMonth())
-                ym.atDay(day)
+            else -> runCatching { YearMonth.parse(key) }.getOrNull()?.let { ym ->
+                ym.atDay(minOf(rule.dayOfMonth, ym.lengthOfMonth()))
             }
         }
-        if (due.isBefore(start)) return null
-        if (end != null && due.isAfter(end)) return null
-        return due
-    }
 
     /** 下一次到期日（含今天）；找不到返回 null。 */
     fun nextDueDate(rule: RecurringRuleEntity, today: LocalDate = LocalDate.now()): LocalDate? {
@@ -81,18 +84,7 @@ object RecurringSchedule {
         val end = rule.endDate?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
         val unit = effectiveUnit(rule)
         if (unit == "day" || rule.intervalCount > 1) {
-            var index = 0
-            var guard = 0
-            while (guard < 5000) {
-                val due = step(rule, start, unit, rule.intervalCount, index)
-                if (!due.isBefore(today)) {
-                    if (end != null && due.isAfter(end)) return null
-                    return due
-                }
-                index++
-                guard++
-            }
-            return null
+            return nextIntervalDueDate(rule, start, end, unit, today)
         }
         var cursor = today
         val attempts = when (rule.frequency) {
@@ -101,29 +93,47 @@ object RecurringSchedule {
             else -> 14
         }
         repeat(attempts) {
-            val due = when (rule.frequency) {
-                "weekly" -> {
-                    val monday = cursor.with(DayOfWeek.MONDAY)
-                    monday.plusDays((start.dayOfWeek.value - 1).toLong())
-                }
-                "yearly" -> {
-                    val month = start.month
-                    val day = minOf(start.dayOfMonth, YearMonth.of(cursor.year, month).lengthOfMonth())
-                    LocalDate.of(cursor.year, month, day)
-                }
-                else -> {
-                    val ym = YearMonth.from(cursor)
-                    ym.atDay(minOf(rule.dayOfMonth, ym.lengthOfMonth()))
-                }
-            }
-            if (!due.isBefore(today) && !due.isBefore(start) && (end == null || !due.isAfter(end))) return due
-            cursor = when (rule.frequency) {
-                "weekly" -> cursor.plusWeeks(1)
-                "yearly" -> cursor.plusYears(1)
-                else -> cursor.plusMonths(1)
+            val due = candidateForCursor(rule, start, cursor)
+            if (!due.isBefore(today) && isWithinBounds(due, start, end)) return due
+            cursor = advanceCursor(cursor, rule.frequency)
+        }
+        return null
+    }
+
+    private fun nextIntervalDueDate(
+        rule: RecurringRuleEntity,
+        start: LocalDate,
+        end: LocalDate?,
+        unit: String,
+        today: LocalDate,
+    ): LocalDate? {
+        repeat(5000) { index ->
+            val due = step(rule, start, unit, rule.intervalCount, index)
+            if (!due.isBefore(today)) {
+                return if (end != null && due.isAfter(end)) null else due
             }
         }
         return null
+    }
+
+    private fun candidateForCursor(rule: RecurringRuleEntity, start: LocalDate, cursor: LocalDate): LocalDate =
+        when (rule.frequency) {
+            "weekly" -> cursor.with(DayOfWeek.MONDAY).plusDays((start.dayOfWeek.value - 1).toLong())
+            "yearly" -> {
+                val month = start.month
+                val day = minOf(start.dayOfMonth, YearMonth.of(cursor.year, month).lengthOfMonth())
+                LocalDate.of(cursor.year, month, day)
+            }
+            else -> {
+                val ym = YearMonth.from(cursor)
+                ym.atDay(minOf(rule.dayOfMonth, ym.lengthOfMonth()))
+            }
+        }
+
+    private fun advanceCursor(cursor: LocalDate, frequency: String): LocalDate = when (frequency) {
+        "weekly" -> cursor.plusWeeks(1)
+        "yearly" -> cursor.plusYears(1)
+        else -> cursor.plusMonths(1)
     }
 
     fun nextPeriodKey(rule: RecurringRuleEntity, today: LocalDate = LocalDate.now()): String? =
@@ -137,26 +147,27 @@ object RecurringSchedule {
         val out = mutableListOf<Pair<LocalDate, String>>()
         val unit = effectiveUnit(rule)
         var index = 0
-        var guard = 0
-        while (guard < 5000) {
-            val due = if (unit == "day" || rule.intervalCount > 1) {
-                step(rule, start, unit, rule.intervalCount, index)
-            } else {
-                val cursor = when (unit) {
-                    "week" -> start.plusWeeks(index.toLong())
-                    "year" -> start.plusYears(index.toLong())
-                    else -> start.plusMonths(index.toLong())
-                }
-                dueDate(rule, key(rule, cursor))
-            }
+        while (index < 5000) {
+            val due = dueDateAtIndex(rule, start, unit, index)
             if (due != null && due.isAfter(today)) return out
-            if (due != null && !due.isBefore(start) && (end == null || !due.isAfter(end))) {
+            if (due != null && isWithinBounds(due, start, end)) {
                 out += due to key(rule, due)
             }
             index++
-            guard++
         }
         return out
+    }
+
+    private fun dueDateAtIndex(rule: RecurringRuleEntity, start: LocalDate, unit: String, index: Int): LocalDate? {
+        if (unit == "day" || rule.intervalCount > 1) {
+            return step(rule, start, unit, rule.intervalCount, index)
+        }
+        val cursor = when (unit) {
+            "week" -> start.plusWeeks(index.toLong())
+            "year" -> start.plusYears(index.toLong())
+            else -> start.plusMonths(index.toLong())
+        }
+        return dueDate(rule, key(rule, cursor))
     }
 
     /**

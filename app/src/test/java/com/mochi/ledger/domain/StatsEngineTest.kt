@@ -271,8 +271,11 @@ class StatsEngineTest {
 
     @Test
     fun repeatedCategoryPartsKeepAllTheirGrossAndNetAmounts() {
+        val splitJson = """[{"categoryId":"cat-food-lunch","amountMinor":3000},""" +
+            """{"categoryId":"cat-food-lunch","amountMinor":2000},""" +
+            """{"categoryId":"cat-shop","amountMinor":5000}]"""
         val split = entry("split-repeat", EntryType.EXPENSE, 10_000, LocalDate.of(2026, 10, 5), "cat-food-lunch")
-            .copy(splitsJson = """[{"categoryId":"cat-food-lunch","amountMinor":3000},{"categoryId":"cat-food-lunch","amountMinor":2000},{"categoryId":"cat-shop","amountMinor":5000}]""")
+            .copy(splitsJson = splitJson)
         val breakdown = StatsEngine.categoryBreakdown(split, 2_000, categories)
         assertEquals(5_000L to 4_000L, breakdown["cat-food-lunch"])
         assertEquals(5_000L to 4_000L, breakdown["cat-shop"])
@@ -289,4 +292,3 @@ class StatsEngineTest {
         assertEquals(0L, result.unmatchedRefundMinor)
     }
 }
-

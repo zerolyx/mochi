@@ -4,10 +4,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-detekt {
-    baseline = file("detekt-baseline.xml")
-}
-
 android {
     namespace = "com.mochi.ledger.core.data"
 }

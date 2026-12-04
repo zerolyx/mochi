@@ -90,37 +90,32 @@ object AccountingRules {
             require(draft.affectsAssets != true) { "导入只能记入账本，不能写入资产流水" }
         }
         when (draft.type) {
-            EntryType.TRANSFER -> {
-                if (!importOnly) {
-                    require(primary != null && counter != null) { "转账必须选择转出和转入账户" }
-                    require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
-                    if (draft.affectsAssets == false) {
-                        error("转账必须写入真实的账户资金流水")
-                    }
-                } else if (primary != null || counter != null) {
-                    require(primary != null && counter != null) { "转账账户需要同时选择转出和转入" }
-                    require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
-                }
-            }
-            EntryType.LOAN_REPAY -> {
-                if (!importOnly) {
-                    require(primary != null && counter != null) { "还款必须选择转出和转入账户" }
-                    require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
-                    if (draft.affectsAssets == false) {
-                        error("还款必须写入真实的账户资金流水")
-                    }
-                } else if (primary != null || counter != null) {
-                    require(primary != null && counter != null) { "还款账户需要同时选择转出和转入" }
-                    require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
-                }
-            }
-            EntryType.INCOME -> {
-                require(primary == null || primary.type == AccountType.ASSET) { "收入请选择资产账户" }
-            }
+            EntryType.TRANSFER -> validateDualAccountEntry(draft, primary, counter, importOnly, "转账")
+            EntryType.LOAN_REPAY -> validateDualAccountEntry(draft, primary, counter, importOnly, "还款")
+            EntryType.INCOME -> require(primary == null || primary.type == AccountType.ASSET) { "收入请选择资产账户" }
             EntryType.LOAN_OUT, EntryType.LOAN_IN -> {
                 if (!importOnly) require(primary != null) { "借还款必须选择真实账户" }
             }
             EntryType.EXPENSE, EntryType.REFUND, EntryType.REIMBURSEMENT -> Unit
+        }
+    }
+
+    private fun validateDualAccountEntry(
+        draft: NewEntry,
+        primary: AccountEntity?,
+        counter: AccountEntity?,
+        importOnly: Boolean,
+        verb: String,
+    ) {
+        if (!importOnly) {
+            require(primary != null && counter != null) { "${verb}必须选择转出和转入账户" }
+            require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
+            if (draft.affectsAssets == false) {
+                error("${verb}必须写入真实的账户资金流水")
+            }
+        } else if (primary != null || counter != null) {
+            require(primary != null && counter != null) { "${verb}账户需要同时选择转出和转入" }
+            require(primary.id != counter.id) { "转出和转入不能是同一个账户" }
         }
     }
 
@@ -137,104 +132,46 @@ object AccountingRules {
         if (!affectsAssets) return emptyList()
         val label = EntryType.label(draft.type)
         return when (draft.type) {
-            EntryType.EXPENSE -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "out", draft.amountMinor),
-                        kind = "entry",
-                        reason = label,
-                    )
-                },
-            )
-            EntryType.INCOME -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "entry",
-                        reason = label,
-                    )
-                },
-            )
-            EntryType.TRANSFER -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "out", draft.amountMinor),
-                        kind = "transfer_out",
-                        reason = "转账至 ${counter?.name ?: "对方账户"}",
-                    )
-                },
-                counter?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "transfer_in",
-                        reason = "来自 ${primary?.name ?: "对方账户"}",
-                    )
-                },
-            )
-            EntryType.LOAN_REPAY -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "out", draft.amountMinor),
-                        kind = "transfer_out",
-                        reason = "还款至 ${counter?.name ?: "对方账户"}",
-                    )
-                },
-                counter?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "transfer_in",
-                        reason = "来自 ${primary?.name ?: "还款账户"}",
-                    )
-                },
-            )
-            EntryType.REFUND -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "entry",
-                        reason = "退款",
-                    )
-                },
-            )
-            EntryType.REIMBURSEMENT -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "entry",
-                        reason = "报销到账",
-                    )
-                },
-            )
-            EntryType.LOAN_OUT -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "out", draft.amountMinor),
-                        kind = "entry",
-                        reason = "借出本金",
-                    )
-                },
-            )
-            EntryType.LOAN_IN -> listOfNotNull(
-                primary?.let {
-                    MovementPlan(
-                        account = it,
-                        deltaMinor = AccountMath.delta(it.type, "in", draft.amountMinor),
-                        kind = "entry",
-                        reason = "借入本金",
-                    )
-                },
-            )
+            EntryType.EXPENSE -> singleMovement(primary, "out", draft.amountMinor, label)
+            EntryType.INCOME -> singleMovement(primary, "in", draft.amountMinor, label)
+            EntryType.TRANSFER -> dualMovements(primary, counter, draft.amountMinor, "转账", "对方账户")
+            EntryType.LOAN_REPAY -> dualMovements(primary, counter, draft.amountMinor, "还款", "还款账户")
+            EntryType.REFUND -> singleMovement(primary, "in", draft.amountMinor, "退款")
+            EntryType.REIMBURSEMENT -> singleMovement(primary, "in", draft.amountMinor, "报销到账")
+            EntryType.LOAN_OUT -> singleMovement(primary, "out", draft.amountMinor, "借出本金")
+            EntryType.LOAN_IN -> singleMovement(primary, "in", draft.amountMinor, "借入本金")
             else -> emptyList()
         }
+    }
+
+    private fun singleMovement(
+        account: AccountEntity?,
+        direction: String,
+        amountMinor: Long,
+        reason: String,
+        kind: String = "entry",
+    ): List<MovementPlan> = listOfNotNull(
+        account?.let {
+            MovementPlan(
+                account = it,
+                deltaMinor = AccountMath.delta(it.type, direction, amountMinor),
+                kind = kind,
+                reason = reason,
+            )
+        },
+    )
+
+    private fun dualMovements(
+        primary: AccountEntity?,
+        counter: AccountEntity?,
+        amountMinor: Long,
+        action: String,
+        fallbackInSource: String,
+    ): List<MovementPlan> {
+        val outReason = "${action}至 ${counter?.name ?: "对方账户"}"
+        val inReason = "来自 ${primary?.name ?: fallbackInSource}"
+        return singleMovement(primary, "out", amountMinor, outReason, "transfer_out") +
+            singleMovement(counter, "in", amountMinor, inReason, "transfer_in")
     }
 
     fun accountShareForEntry(
@@ -242,42 +179,57 @@ object AccountingRules {
         accountId: String,
         accountType: String,
     ): AccountEntryShare? {
-        val payments = EntryMeta.payments(entry.paymentsJson)
-        val multiAccount = payments.isNotEmpty() &&
-            entry.type in setOf(EntryType.EXPENSE, EntryType.INCOME, EntryType.REFUND)
-        if (multiAccount) {
-            val shareMinor = payments.filter { it.accountId == accountId }.sumOf { it.amountMinor }
-            if (shareMinor <= 0L) return null
-            val dir = if (entry.type == EntryType.EXPENSE) "out" else "in"
-            val delta = if (entry.affectsAssets) AccountMath.delta(accountType, dir, shareMinor) else 0L
-            return AccountEntryShare(
-                shareMinor = shareMinor,
-                totalMinor = entry.amountMinor,
-                deltaMinor = delta,
-                isSplit = payments.size > 1 || shareMinor != entry.amountMinor,
-                affectsBalance = entry.affectsAssets,
-            )
-        }
+        multiAccountShare(entry, accountId, accountType)?.let { return it }
         if (entry.type == EntryType.TRANSFER || entry.type == EntryType.LOAN_REPAY) {
-            val (shareMinor, dir) = when (accountId) {
-                entry.primaryAccountId -> entry.amountMinor to "out"
-                entry.counterAccountId -> (entry.counterAmountMinor ?: entry.amountMinor) to "in"
-                else -> return null
-            }
-            val delta = if (entry.affectsAssets) AccountMath.delta(accountType, dir, shareMinor) else 0L
-            return AccountEntryShare(
-                shareMinor = shareMinor,
-                totalMinor = entry.amountMinor,
-                deltaMinor = delta,
-                isSplit = false,
-                affectsBalance = entry.affectsAssets,
-            )
+            return dualAccountShare(entry, accountId, accountType)
         }
         if (entry.primaryAccountId != accountId) return null
         val dir = if (entry.type in setOf(EntryType.EXPENSE, EntryType.LOAN_OUT)) "out" else "in"
         val delta = if (entry.affectsAssets) AccountMath.delta(accountType, dir, entry.amountMinor) else 0L
         return AccountEntryShare(
             shareMinor = entry.amountMinor,
+            totalMinor = entry.amountMinor,
+            deltaMinor = delta,
+            isSplit = false,
+            affectsBalance = entry.affectsAssets,
+        )
+    }
+
+    private fun multiAccountShare(
+        entry: EntryEntity,
+        accountId: String,
+        accountType: String,
+    ): AccountEntryShare? {
+        val payments = EntryMeta.payments(entry.paymentsJson)
+        val supported = payments.isNotEmpty() &&
+            entry.type in setOf(EntryType.EXPENSE, EntryType.INCOME, EntryType.REFUND)
+        if (!supported) return null
+        val shareMinor = payments.filter { it.accountId == accountId }.sumOf { it.amountMinor }
+        if (shareMinor <= 0L) return null
+        val dir = if (entry.type == EntryType.EXPENSE) "out" else "in"
+        val delta = if (entry.affectsAssets) AccountMath.delta(accountType, dir, shareMinor) else 0L
+        return AccountEntryShare(
+            shareMinor = shareMinor,
+            totalMinor = entry.amountMinor,
+            deltaMinor = delta,
+            isSplit = payments.size > 1 || shareMinor != entry.amountMinor,
+            affectsBalance = entry.affectsAssets,
+        )
+    }
+
+    private fun dualAccountShare(
+        entry: EntryEntity,
+        accountId: String,
+        accountType: String,
+    ): AccountEntryShare? {
+        val (shareMinor, dir) = when (accountId) {
+            entry.primaryAccountId -> entry.amountMinor to "out"
+            entry.counterAccountId -> (entry.counterAmountMinor ?: entry.amountMinor) to "in"
+            else -> return null
+        }
+        val delta = if (entry.affectsAssets) AccountMath.delta(accountType, dir, shareMinor) else 0L
+        return AccountEntryShare(
+            shareMinor = shareMinor,
             totalMinor = entry.amountMinor,
             deltaMinor = delta,
             isSplit = false,

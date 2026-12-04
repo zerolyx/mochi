@@ -1,8 +1,5 @@
 package com.mochi.ledger.ui.glyph
 
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import com.mochi.ledger.ui.GlyphScope
 
 /** 餐饮：一只盛了米饭的碗 + 一双斜搁的筷子。 */

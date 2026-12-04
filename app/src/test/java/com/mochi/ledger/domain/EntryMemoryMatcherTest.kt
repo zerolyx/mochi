@@ -59,8 +59,22 @@ class EntryMemoryMatcherTest {
         val history = listOf(
             entry("e1", amountMinor = 1800, categoryId = "cat-food-lunch", merchant = "楼下小馆", occurredAt = now - 1000),
             entry("e2", amountMinor = 1800, categoryId = "cat-food-lunch", merchant = "楼下小馆", occurredAt = now - 2000),
-            entry("e3", amountMinor = 3200, categoryId = "cat-food-drink", merchant = "星巴克", accountId = "acc-bank", occurredAt = now - 3000),
-            entry("e4", type = EntryType.INCOME, amountMinor = 500000, categoryId = "cat-salary-base", merchant = "发薪", occurredAt = now - 500),
+            entry(
+                "e3",
+                amountMinor = 3200,
+                categoryId = "cat-food-drink",
+                merchant = "星巴克",
+                accountId = "acc-bank",
+                occurredAt = now - 3000,
+            ),
+            entry(
+                "e4",
+                type = EntryType.INCOME,
+                amountMinor = 500000,
+                categoryId = "cat-salary-base",
+                merchant = "发薪",
+                occurredAt = now - 500,
+            ),
         )
 
         val result = EntryMemoryMatcher.match("", EntryType.EXPENSE, history, categories, accounts)
@@ -75,8 +89,23 @@ class EntryMemoryMatcherTest {
     @Test
     fun typingBreakfastMatchesHistoryCategoryAccountAndAmount() {
         val history = listOf(
-            entry("e1", amountMinor = 950, categoryId = "cat-food-breakfast", accountId = "acc-wx", merchant = "包子铺", note = "早餐", occurredAt = now - 5000),
-            entry("e2", amountMinor = 2500, categoryId = "cat-food-lunch", accountId = "acc-cash", merchant = "沙县小吃", occurredAt = now - 1000),
+            entry(
+                "e1",
+                amountMinor = 950,
+                categoryId = "cat-food-breakfast",
+                accountId = "acc-wx",
+                merchant = "包子铺",
+                note = "早餐",
+                occurredAt = now - 5000,
+            ),
+            entry(
+                "e2",
+                amountMinor = 2500,
+                categoryId = "cat-food-lunch",
+                accountId = "acc-cash",
+                merchant = "沙县小吃",
+                occurredAt = now - 1000,
+            ),
         )
 
         val result = EntryMemoryMatcher.match("早餐", EntryType.EXPENSE, history, categories, accounts)
@@ -92,8 +121,23 @@ class EntryMemoryMatcherTest {
     @Test
     fun merchantSubstringRanksExactOrPrefixMatchesHighestAndIgnoresArchivedAccounts() {
         val history = listOf(
-            entry("e1", amountMinor = 3500, categoryId = "cat-food-drink", accountId = "acc-old", merchant = "星巴克咖啡", occurredAt = now - 1000),
-            entry("e2", amountMinor = 1200, categoryId = "cat-food-lunch", accountId = "acc-wx", merchant = "食堂", note = "加了一个鸡蛋", occurredAt = now - 500),
+            entry(
+                "e1",
+                amountMinor = 3500,
+                categoryId = "cat-food-drink",
+                accountId = "acc-old",
+                merchant = "星巴克咖啡",
+                occurredAt = now - 1000,
+            ),
+            entry(
+                "e2",
+                amountMinor = 1200,
+                categoryId = "cat-food-lunch",
+                accountId = "acc-wx",
+                merchant = "食堂",
+                note = "加了一个鸡蛋",
+                occurredAt = now - 500,
+            ),
         )
 
         val result = EntryMemoryMatcher.match("星巴", EntryType.EXPENSE, history, categories, accounts)

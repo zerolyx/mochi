@@ -92,68 +92,21 @@ class MochiIconSheetTest {
         val canvas = Canvas(sheet)
         canvas.drawColor(background.toArgb())
 
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = ink.toArgb()
-            textSize = 38f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = muted.toArgb()
-            textSize = 22f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = ink.toArgb()
-            textSize = 26f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
-        val sizePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = muted.toArgb()
-            textSize = 16f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        }
+        drawSheetHeader(canvas, title, ink, muted, labelWidth, cellWidth)
+
+        val labelPaint = createTextPaint(ink.toArgb(), 26f)
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (dark) 0x22FFFFFF else 0x14000000
             strokeWidth = 1f
         }
 
-        canvas.drawText(title, 32f, 52f, titlePaint)
-        canvas.drawText("actual px · ${sizes.joinToString(" / ")}dp · stroke 1.7 design units", 32f, 86f, metaPaint)
-
-        sizes.forEachIndexed { index, dp ->
-            val text = "${dp}dp"
-            val x = labelWidth + cellWidth * index + 12f
-            canvas.drawText(text, x, 108f, sizePaint)
-        }
-
         keys.forEachIndexed { row, key ->
             val top = headerHeight + row * rowHeight
-            cellPaint.color = if (row % 2 == 0) rowA.toArgb() else rowB.toArgb()
-            canvas.drawRect(
-                RectF(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat()),
-                cellPaint,
-            )
+            cellPaint.color = (if (row % 2 == 0) rowA else rowB).toArgb()
+            canvas.drawRect(RectF(0f, top.toFloat(), width.toFloat(), (top + rowHeight).toFloat()), cellPaint)
             canvas.drawText(key, 32f, top + rowHeight / 2f + 9f, labelPaint)
-
-            sizes.forEachIndexed { index, dp ->
-                val glyphPx = (dp * density).roundToInt()
-                val cell = Bitmap.createBitmap(glyphPx, glyphPx, Bitmap.Config.ARGB_8888)
-                val cellCanvas = Canvas(cell)
-                CanvasDrawScope().draw(
-                    density = Density(density),
-                    layoutDirection = LayoutDirection.Ltr,
-                    canvas = androidx.compose.ui.graphics.Canvas(cellCanvas),
-                    size = Size(glyphPx.toFloat(), glyphPx.toFloat()),
-                ) {
-                    drawMochiGlyph(key, ink, 1.7f)
-                }
-                val left = labelWidth + cellWidth * index + (cellWidth - glyphPx) / 2f
-                val glyphTop = top + (rowHeight - glyphPx) / 2f
-                canvas.drawBitmap(cell, left, glyphTop, null)
-                cell.recycle()
-            }
-
+            drawGlyphRow(canvas, key, ink, labelWidth, cellWidth, rowHeight, top)
             canvas.drawLine(0f, (top + rowHeight).toFloat(), width.toFloat(), (top + rowHeight).toFloat(), dividerPaint)
         }
 
@@ -163,6 +116,59 @@ class MochiIconSheetTest {
         }
         sheet.recycle()
     }
+
+    private fun drawSheetHeader(
+        canvas: Canvas,
+        title: String,
+        ink: Color,
+        muted: Color,
+        labelWidth: Int,
+        cellWidth: Int,
+    ) {
+        val titlePaint = createTextPaint(ink.toArgb(), 38f, "sans-serif-medium")
+        val metaPaint = createTextPaint(muted.toArgb(), 22f)
+        val sizePaint = createTextPaint(muted.toArgb(), 16f)
+        canvas.drawText(title, 32f, 52f, titlePaint)
+        canvas.drawText("actual px · ${sizes.joinToString(" / ")}dp · stroke 1.7 design units", 32f, 86f, metaPaint)
+        sizes.forEachIndexed { index, dp ->
+            canvas.drawText("${dp}dp", labelWidth + cellWidth * index + 12f, 108f, sizePaint)
+        }
+    }
+
+    private fun drawGlyphRow(
+        canvas: Canvas,
+        key: String,
+        ink: Color,
+        labelWidth: Int,
+        cellWidth: Int,
+        rowHeight: Int,
+        top: Int,
+    ) {
+        sizes.forEachIndexed { index, dp ->
+            val glyphPx = (dp * density).roundToInt()
+            val cell = Bitmap.createBitmap(glyphPx, glyphPx, Bitmap.Config.ARGB_8888)
+            val cellCanvas = Canvas(cell)
+            CanvasDrawScope().draw(
+                density = Density(density),
+                layoutDirection = LayoutDirection.Ltr,
+                canvas = androidx.compose.ui.graphics.Canvas(cellCanvas),
+                size = Size(glyphPx.toFloat(), glyphPx.toFloat()),
+            ) {
+                drawMochiGlyph(key, ink, 1.7f)
+            }
+            val left = labelWidth + cellWidth * index + (cellWidth - glyphPx) / 2f
+            val glyphTop = top + (rowHeight - glyphPx) / 2f
+            canvas.drawBitmap(cell, left, glyphTop, null)
+            cell.recycle()
+        }
+    }
+
+    private fun createTextPaint(colorArgb: Int, sizePx: Float, family: String = "sans-serif"): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colorArgb
+            textSize = sizePx
+            typeface = Typeface.create(family, Typeface.NORMAL)
+        }
 
     private fun Color.toArgb(): Int = android.graphics.Color.argb(
         (alpha * 255).roundToInt(),

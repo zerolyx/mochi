@@ -61,6 +61,38 @@ object LegacyBackupImporter {
         "reimbursement_settlement", "import_batch", "import_row", "tag", "entry_tag",
     )
 
+    private data class LegacySnapshot(
+        val ledgers: List<LegacyRow>,
+        val accounts: List<LegacyRow>,
+        val categories: List<LegacyRow>,
+        val entries: List<LegacyRow>,
+        val movements: List<LegacyRow>,
+        val budgets: List<LegacyRow>,
+        val recurring: List<LegacyRow>,
+        val occurrences: List<LegacyRow>,
+        val savingsGoals: List<LegacyRow>,
+        val savings: List<LegacyRow>,
+        val reimbursements: List<LegacyRow>,
+        val adjustments: List<LegacyRow>,
+        val settlements: List<LegacyRow>,
+        val importBatches: List<LegacyRow>,
+        val importRows: List<LegacyRow>,
+        val tags: List<LegacyRow>,
+        val entryTags: List<LegacyRow>,
+    )
+
+    private class InsertSession(
+        private val sqlite: androidx.sqlite.db.SupportSQLiteDatabase,
+        val counts: LinkedHashMap<String, Int>,
+    ) {
+        fun insert(table: String, values: ContentValues) {
+            require(sqlite.insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L) {
+                "导入 $table 失败，已回滚"
+            }
+            counts[table] = (counts[table] ?: 0) + 1
+        }
+    }
+
     suspend fun import(
         db: MochiDatabase,
         json: String,
@@ -85,85 +117,95 @@ object LegacyBackupImporter {
         }
 
         val expected = if (schemaVersion == 6) schema6Tables else schema12Tables
-        expected.forEach { table ->
-            require(tablesNode.has(table)) { "旧备份缺少表：$table，拒绝导入" }
-        }
+        expected.forEach { table -> require(tablesNode.has(table)) { "旧备份缺少表：$table，拒绝导入" } }
 
-        val warnings = mutableListOf<String>()
-        val ledgerRows = table(tablesNode, "ledger")
-        val accountRows = table(tablesNode, "account")
-        val categoryRows = table(tablesNode, "category")
-        val entryRows = table(tablesNode, "ledger_entry")
-        val movementRows = table(tablesNode, "account_movement")
-        val budgetRows = table(tablesNode, "budget")
-        val recurringRows = table(tablesNode, "recurring_rule")
-        val occurrenceRows = table(tablesNode, "recurring_occurrence")
-        val savingsGoalRows = table(tablesNode, "savings_goal")
-        val savingsRows = table(tablesNode, "savings_contribution")
-        val reimbursementRows = table(tablesNode, "reimbursement")
-        val adjustmentRows = table(tablesNode, "balance_adjustment")
-        val settlementRows = if (schemaVersion >= 12) table(tablesNode, "reimbursement_settlement") else emptyList()
-        val importBatchRows = if (schemaVersion >= 12) table(tablesNode, "import_batch") else emptyList()
-        val importRowRows = if (schemaVersion >= 12) table(tablesNode, "import_row") else emptyList()
-        val tagRows = if (schemaVersion >= 12) table(tablesNode, "tag") else emptyList()
-        val entryTagRows = if (schemaVersion >= 12) table(tablesNode, "entry_tag") else emptyList()
+        val snapshot = readSnapshot(tablesNode, schemaVersion)
+        require(snapshot.ledgers.isNotEmpty()) { "旧备份里没有账本" }
+        require(snapshot.accounts.isNotEmpty()) { "旧备份里没有账户" }
 
-        require(ledgerRows.isNotEmpty()) { "旧备份里没有账本" }
-        require(accountRows.isNotEmpty()) { "旧备份里没有账户" }
-
-        val entryTypeById = entryRows.associate { it.str("id") to it.str("entryType", "expense") }
-        val entryCreatedAtById = entryRows.associate { it.str("id") to it.long("createdAt") }
-        val movementEntryIds = movementRows.mapNotNull { it.str("entryId").takeIf { it.isNotBlank() } }.toSet()
-        val ruleFrequencyById = recurringRows.associate { it.str("id") to it.str("frequency", "monthly") }
-
-        if (entryRows.isNotEmpty()) {
-            warnings += "旧版 entry 表没有 timeKnown；全部按 timeKnown=true 导入，date-only 行可能进入小时分布。"
-        }
-        val excludedFromNetWorth = accountRows.count { it.has("includeInNetWorth") && !it.bool("includeInNetWorth", true) }
-        if (excludedFromNetWorth > 0) {
-            warnings += "$excludedFromNetWorth 个旧账户原本不计入净资产，已按 includeInNetWorth=false 保留。"
-        }
-        val scopedCategories = categoryRows.count { it.has("ledgerId") && it.str("ledgerId").isNotBlank() }
-        if (scopedCategories > 0) {
-            warnings += "$scopedCategories 个旧分类带 ledgerId；V3 分类为全局，已合并展示。"
-        }
-        val descriptions = ledgerRows.count { it.str("description").isNotBlank() }
-        if (descriptions > 0) {
-            warnings += "$descriptions 个账本有 description；V3 未保存该字段。"
-        }
-        val unsupportedRules = recurringRows.count {
-            it.str("frequency", "monthly") !in setOf("weekly", "monthly", "yearly") ||
-                it.long("intervalCount", 1) != 1L ||
-                it.str("counterAccountId").isNotBlank()
-        }
-        if (unsupportedRules > 0) {
-            warnings += "$unsupportedRules 条固定开销无法用 V3 的 frequency/dayOfMonth 模型表达，已暂停并保留，需手工确认。"
-        }
-
+        val warnings = collectWarnings(snapshot)
         val counts = linkedMapOf<String, Int>()
         db.withTransaction {
             val sqlite = db.openHelper.writableDatabase
             v3Tables.reversed().forEach { sqlite.delete(it, null, null) }
+            val session = InsertSession(sqlite, counts)
+            insertCoreData(session, snapshot)
+            insertEntriesAndMovements(session, snapshot)
+            insertBudgetsAndRecurring(session, snapshot)
+            insertGoalsAndImports(session, snapshot, schemaVersion)
+            // 旧账户的开账日可能晚于旧流水：与启动修复同口径前移（期初为 0 时余额不变），不让流水被静默排除。
+            healOpeningDates(db.accountDao(), now)
+        }
 
-            fun insert(table: String, values: ContentValues) {
-                require(sqlite.insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L) {
-                    "导入 $table 失败，已回滚"
-                }
-                counts[table] = (counts[table] ?: 0) + 1
-            }
+        warnings += "旧备份导入完成：${counts.values.sum()} 行；旧文件未被修改。"
+        return LegacyImportReport(formatVersion, schemaVersion, counts, warnings)
+    }
 
-            ledgerRows.forEachIndexed { index, row ->
-                insert("ledger", cv(
+    private fun readSnapshot(tablesNode: JSONObject, schemaVersion: Int): LegacySnapshot = LegacySnapshot(
+        ledgers = table(tablesNode, "ledger"),
+        accounts = table(tablesNode, "account"),
+        categories = table(tablesNode, "category"),
+        entries = table(tablesNode, "ledger_entry"),
+        movements = table(tablesNode, "account_movement"),
+        budgets = table(tablesNode, "budget"),
+        recurring = table(tablesNode, "recurring_rule"),
+        occurrences = table(tablesNode, "recurring_occurrence"),
+        savingsGoals = table(tablesNode, "savings_goal"),
+        savings = table(tablesNode, "savings_contribution"),
+        reimbursements = table(tablesNode, "reimbursement"),
+        adjustments = table(tablesNode, "balance_adjustment"),
+        settlements = if (schemaVersion >= 12) table(tablesNode, "reimbursement_settlement") else emptyList(),
+        importBatches = if (schemaVersion >= 12) table(tablesNode, "import_batch") else emptyList(),
+        importRows = if (schemaVersion >= 12) table(tablesNode, "import_row") else emptyList(),
+        tags = if (schemaVersion >= 12) table(tablesNode, "tag") else emptyList(),
+        entryTags = if (schemaVersion >= 12) table(tablesNode, "entry_tag") else emptyList(),
+    )
+
+    private fun collectWarnings(snapshot: LegacySnapshot): MutableList<String> {
+        val warnings = mutableListOf<String>()
+        if (snapshot.entries.isNotEmpty()) {
+            warnings += "旧版 entry 表没有 timeKnown；全部按 timeKnown=true 导入，date-only 行可能进入小时分布。"
+        }
+        val excluded = snapshot.accounts.count { it.has("includeInNetWorth") && !it.bool("includeInNetWorth", true) }
+        if (excluded > 0) {
+            warnings += "$excluded 个旧账户原本不计入净资产，已按 includeInNetWorth=false 保留。"
+        }
+        val scopedCats = snapshot.categories.count { it.has("ledgerId") && it.str("ledgerId").isNotBlank() }
+        if (scopedCats > 0) {
+            warnings += "$scopedCats 个旧分类带 ledgerId；V3 分类为全局，已合并展示。"
+        }
+        val descriptions = snapshot.ledgers.count { it.str("description").isNotBlank() }
+        if (descriptions > 0) {
+            warnings += "$descriptions 个账本有 description；V3 未保存该字段。"
+        }
+        val unsupported = snapshot.recurring.count {
+            it.str("frequency", "monthly") !in setOf("weekly", "monthly", "yearly") ||
+                it.long("intervalCount", 1) != 1L ||
+                it.str("counterAccountId").isNotBlank()
+        }
+        if (unsupported > 0) {
+            warnings += "$unsupported 条固定开销无法用 V3 的 frequency/dayOfMonth 模型表达，已暂停并保留，需手工确认。"
+        }
+        return warnings
+    }
+
+    private fun insertCoreData(session: InsertSession, snapshot: LegacySnapshot) {
+        snapshot.ledgers.forEachIndexed { index, row ->
+            session.insert(
+                "ledger",
+                cv(
                     "id" to row.str("id"),
                     "name" to row.str("name", "未命名账本"),
                     "sortOrder" to index,
                     "archived" to row.bool("archived"),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-
-            accountRows.forEachIndexed { index, row ->
-                insert("account", cv(
+                ),
+            )
+        }
+        snapshot.accounts.forEachIndexed { index, row ->
+            session.insert(
+                "account",
+                cv(
                     "id" to row.str("id"),
                     "name" to row.str("displayName").ifBlank { row.str("name", "未命名账户") },
                     "type" to row.str("accountType").ifBlank { row.str("type", "asset") },
@@ -175,12 +217,14 @@ object LegacyBackupImporter {
                     "archived" to row.bool("archived"),
                     "sortOrder" to (row.long("sortOrder").toInt().takeIf { it != 0 } ?: index),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-
-            categoryRows.forEach { row ->
-                val archived = if (row.has("isArchived")) row.bool("isArchived") else row.bool("archived")
-                insert("category", cv(
+                ),
+            )
+        }
+        snapshot.categories.forEach { row ->
+            val archived = if (row.has("isArchived")) row.bool("isArchived") else row.bool("archived")
+            session.insert(
+                "category",
+                cv(
                     "id" to row.str("id"),
                     "parentId" to row.str("parentId").takeIf { it.isNotBlank() },
                     "entryType" to row.str("entryType", "expense"),
@@ -189,25 +233,35 @@ object LegacyBackupImporter {
                     "sortOrder" to row.long("sortOrder").toInt(),
                     "archived" to archived,
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-
-            tagRows.forEach { row ->
-                insert("tag", cv(
+                ),
+            )
+        }
+        snapshot.tags.forEach { row ->
+            session.insert(
+                "tag",
+                cv(
                     "id" to row.str("id"),
                     "ledgerId" to row.str("ledgerId"),
                     "name" to row.str("name"),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+    }
 
-            entryRows.forEach { row ->
-                val id = row.str("id")
-                val type = normalizeEntryType(row.str("entryType", "expense"))
-                insert("entry", cv(
+    private fun insertEntriesAndMovements(session: InsertSession, snapshot: LegacySnapshot) {
+        val entryTypeById = snapshot.entries.associate { it.str("id") to it.str("entryType", "expense") }
+        val entryCreatedAtById = snapshot.entries.associate { it.str("id") to it.long("createdAt") }
+        val movementEntryIds = snapshot.movements.mapNotNull { it.str("entryId").takeIf { id -> id.isNotBlank() } }.toSet()
+
+        snapshot.entries.forEach { row ->
+            val id = row.str("id")
+            session.insert(
+                "entry",
+                cv(
                     "id" to id,
                     "ledgerId" to row.str("ledgerId"),
-                    "type" to type,
+                    "type" to normalizeEntryType(row.str("entryType", "expense")),
                     "amountMinor" to row.long("amountMinor"),
                     "categoryId" to row.str("categoryId").takeIf { it.isNotBlank() },
                     "primaryAccountId" to row.str("primaryAccountId").takeIf { it.isNotBlank() },
@@ -223,29 +277,25 @@ object LegacyBackupImporter {
                     "affectsAssets" to movementEntryIds.contains(id),
                     "createdAt" to row.long("createdAt"),
                     "updatedAt" to (row.long("updatedAt").takeIf { it != 0L } ?: row.long("createdAt")),
-                ))
+                ),
+            )
+        }
+        snapshot.entryTags.forEach { row ->
+            session.insert("entry_tag", cv("entryId" to row.str("entryId"), "tagId" to row.str("tagId")))
+        }
+        snapshot.movements.forEach { row ->
+            val entryId = row.str("entryId")
+            val entryType = entryTypeById[entryId]
+            val role = row.str("movementRole")
+            val kind = when {
+                role == "counter" -> "transfer_in"
+                role == "primary" && entryType in setOf(EntryType.TRANSFER, EntryType.LOAN_REPAY) -> "transfer_out"
+                role == "primary" || role.isBlank() -> "entry"
+                else -> role
             }
-
-            entryTagRows.forEach { row ->
-                insert("entry_tag", cv(
-                    "entryId" to row.str("entryId"),
-                    "tagId" to row.str("tagId"),
-                ))
-            }
-
-            movementRows.forEach { row ->
-                val entryId = row.str("entryId")
-                val entryType = entryTypeById[entryId]
-                val role = row.str("movementRole")
-                val kind = when {
-                    role == "counter" -> "transfer_in"
-                    role == "primary" && entryType in setOf(EntryType.TRANSFER, EntryType.LOAN_REPAY) -> "transfer_out"
-                    role == "primary" -> "entry"
-                    role == "adjustment" -> "adjustment"
-                    role.isBlank() -> "entry"
-                    else -> role
-                }
-                insert("account_movement", cv(
+            session.insert(
+                "account_movement",
+                cv(
                     "id" to row.str("id"),
                     "accountId" to row.str("accountId"),
                     "deltaMinor" to row.long("deltaMinor"),
@@ -254,17 +304,18 @@ object LegacyBackupImporter {
                     "sourceEntryId" to entryId.takeIf { it.isNotBlank() },
                     "occurredAt" to row.long("occurredAt"),
                     "createdAt" to (entryCreatedAtById[entryId] ?: row.long("occurredAt")),
-                ))
-            }
-
-            adjustmentRows.forEach { row ->
-                val target = row.long("targetMinor")
-                val note = row.str("note")
-                val reason = listOf(
-                    note,
-                    if (row.has("targetMinor")) "目标余额 ${moneyText(target)}" else "",
-                ).filter { it.isNotBlank() }.joinToString(" · ")
-                insert("account_movement", cv(
+                ),
+            )
+        }
+        snapshot.adjustments.forEach { row ->
+            val target = row.long("targetMinor")
+            val reason = listOf(
+                row.str("note"),
+                if (row.has("targetMinor")) "目标余额 ${moneyText(target)}" else "",
+            ).filter { it.isNotBlank() }.joinToString(" · ")
+            session.insert(
+                "account_movement",
+                cv(
                     "id" to ("adj-" + row.str("id")),
                     "accountId" to row.str("accountId"),
                     "deltaMinor" to row.long("deltaMinor"),
@@ -273,51 +324,67 @@ object LegacyBackupImporter {
                     "sourceEntryId" to null,
                     "occurredAt" to row.long("createdAt"),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+    }
 
-            val totalBudgets = linkedMapOf<Pair<String, String>, LegacyRow>()
-            val categoryBudgets = linkedMapOf<Triple<String, String, String>, LegacyRow>()
-            budgetRows.forEach { row ->
-                val scope = row.str("scope", "total")
-                val key = row.str("ledgerId") to row.str("periodMonth")
-                if (scope == "category") {
-                    val categoryId = row.str("categoryId")
-                    if (categoryId.isBlank()) return@forEach
-                    categoryBudgets[Triple(key.first, key.second, categoryId)] = row
-                } else {
-                    totalBudgets[key] = row
-                }
+    private fun insertBudgetsAndRecurring(session: InsertSession, snapshot: LegacySnapshot) {
+        insertBudgets(session, snapshot)
+        insertRecurringRules(session, snapshot)
+        insertRecurringOccurrences(session, snapshot)
+    }
+
+    private fun insertBudgets(session: InsertSession, snapshot: LegacySnapshot) {
+        val totalBudgets = linkedMapOf<Pair<String, String>, LegacyRow>()
+        val categoryBudgets = linkedMapOf<Triple<String, String, String>, LegacyRow>()
+        snapshot.budgets.forEach { row ->
+            val key = row.str("ledgerId") to row.str("periodMonth")
+            if (row.str("scope", "total") == "category") {
+                val categoryId = row.str("categoryId")
+                if (categoryId.isNotBlank()) categoryBudgets[Triple(key.first, key.second, categoryId)] = row
+            } else {
+                totalBudgets[key] = row
             }
-            totalBudgets.forEach { (key, row) ->
-                insert("budget_month", cv(
+        }
+        totalBudgets.forEach { (key, row) ->
+            session.insert(
+                "budget_month",
+                cv(
                     "ledgerId" to key.first,
                     "yearMonth" to key.second,
                     "totalMinor" to row.long("amountMinor"),
                     "updatedAt" to row.long("createdAt"),
-                ))
-            }
-            categoryBudgets.forEach { (key, row) ->
-                insert("budget_category", cv(
+                ),
+            )
+        }
+        categoryBudgets.forEach { (key, row) ->
+            session.insert(
+                "budget_category",
+                cv(
                     "ledgerId" to key.first,
                     "yearMonth" to key.second,
                     "categoryId" to key.third,
                     "limitMinor" to row.long("amountMinor"),
                     "updatedAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+    }
 
-            recurringRows.forEach { row ->
-                val frequency = row.str("frequency", "monthly")
-                val interval = row.long("intervalCount", 1)
-                val counter = row.str("counterAccountId")
-                val unsupported = frequency !in setOf("weekly", "monthly", "yearly") || interval != 1L || counter.isNotBlank()
-                val start = row.long("startAt")
-                val day = runCatching {
-                    Instant.ofEpochMilli(if (start > 0) start else row.long("nextDueAt"))
-                        .atZone(ZoneId.systemDefault()).toLocalDate().dayOfMonth
-                }.getOrDefault(1)
-                insert("recurring_rule", cv(
+    private fun insertRecurringRules(session: InsertSession, snapshot: LegacySnapshot) {
+        snapshot.recurring.forEach { row ->
+            val frequency = row.str("frequency", "monthly")
+            val unsupported = frequency !in setOf("weekly", "monthly", "yearly") ||
+                row.long("intervalCount", 1) != 1L || row.str("counterAccountId").isNotBlank()
+            val start = row.long("startAt")
+            val day = runCatching {
+                Instant.ofEpochMilli(if (start > 0) start else row.long("nextDueAt"))
+                    .atZone(ZoneId.systemDefault()).toLocalDate().dayOfMonth
+            }.getOrDefault(1)
+            session.insert(
+                "recurring_rule",
+                cv(
                     "id" to row.str("id"),
                     "ledgerId" to row.str("ledgerId"),
                     "name" to row.str("name", "固定开销"),
@@ -332,46 +399,54 @@ object LegacyBackupImporter {
                     "reminderDaysBefore" to row.long("reminderDaysBefore", 7).toInt(),
                     "enabled" to (!row.bool("paused") && !unsupported),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+    }
 
-            occurrenceRows.forEach { row ->
-                val ruleId = row.str("ruleId")
-                val frequency = ruleFrequencyById[ruleId] ?: "monthly"
-                val due = row.long("dueAt")
-                val periodKey = if (frequency in setOf("weekly", "monthly", "yearly")) {
-                    runCatching {
-                        RecurringSchedule.key(
-                            Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).toLocalDate(),
-                            frequency,
-                        )
-                    }.getOrNull()
-                } else {
-                    null
-                } ?: runCatching {
-                    Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).toLocalDate().toString()
-                }.getOrElse { due.toString() }
-                val status = when (row.str("status")) {
-                    "confirmed" -> "recorded"
-                    "recorded", "skipped", "pending" -> row.str("status")
-                    else -> "pending"
-                }
-                insert("recurring_occurrence", cv(
+    private fun insertRecurringOccurrences(session: InsertSession, snapshot: LegacySnapshot) {
+        val ruleFrequencyById = snapshot.recurring.associate { it.str("id") to it.str("frequency", "monthly") }
+        snapshot.occurrences.forEach { row ->
+            val ruleId = row.str("ruleId")
+            val frequency = ruleFrequencyById[ruleId] ?: "monthly"
+            val due = row.long("dueAt")
+            val periodKey = if (frequency in setOf("weekly", "monthly", "yearly")) {
+                runCatching {
+                    RecurringSchedule.key(Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).toLocalDate(), frequency)
+                }.getOrNull()
+            } else {
+                null
+            } ?: runCatching {
+                Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+            }.getOrElse { due.toString() }
+            val status = when (row.str("status")) {
+                "confirmed" -> "recorded"
+                "recorded", "skipped", "pending" -> row.str("status")
+                else -> "pending"
+            }
+            session.insert(
+                "recurring_occurrence",
+                cv(
                     "ruleId" to ruleId,
                     "periodKey" to periodKey,
                     "status" to status,
                     "entryId" to row.str("entryId").takeIf { it.isNotBlank() },
                     "handledAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+    }
 
-            savingsGoalRows.forEach { row ->
-                val status = when {
-                    row.has("status") && row.str("status").isNotBlank() -> row.str("status")
-                    row.has("isArchived") && row.bool("isArchived") -> "archived"
-                    else -> "active"
-                }
-                insert("savings_goal", cv(
+    private fun insertGoalsAndImports(session: InsertSession, snapshot: LegacySnapshot, schemaVersion: Int) {
+        snapshot.savingsGoals.forEach { row ->
+            val status = when {
+                row.has("status") && row.str("status").isNotBlank() -> row.str("status")
+                row.has("isArchived") && row.bool("isArchived") -> "archived"
+                else -> "active"
+            }
+            session.insert(
+                "savings_goal",
+                cv(
                     "id" to row.str("id"),
                     "ledgerId" to row.str("ledgerId"),
                     "name" to row.str("name", "储蓄目标"),
@@ -380,29 +455,33 @@ object LegacyBackupImporter {
                     "accountId" to row.str("accountId").takeIf { it.isNotBlank() },
                     "status" to status,
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-
-            savingsRows.forEach { row ->
-                insert("savings_allocation", cv(
+                ),
+            )
+        }
+        snapshot.savings.forEach { row ->
+            session.insert(
+                "savings_allocation",
+                cv(
                     "id" to row.str("id"),
                     "goalId" to row.str("goalId"),
                     "entryId" to row.str("entryId").takeIf { it.isNotBlank() },
                     "amountMinor" to row.long("amountMinor"),
                     "createdAt" to row.long("createdAt"),
-                ))
+                ),
+            )
+        }
+        snapshot.reimbursements.forEach { row ->
+            val amount = row.long("amountMinor")
+            val settledMinor = if (row.has("settledMinor")) row.long("settledMinor") else 0L
+            val status = row.str("status", "pending")
+            val received = when {
+                settledMinor > 0 -> settledMinor
+                status == "settled" -> amount
+                else -> 0L
             }
-
-            reimbursementRows.forEach { row ->
-                val amount = row.long("amountMinor")
-                val settledMinor = if (row.has("settledMinor")) row.long("settledMinor") else 0L
-                val status = row.str("status", "pending")
-                val received = when {
-                    settledMinor > 0 -> settledMinor
-                    status == "settled" -> amount
-                    else -> 0L
-                }
-                insert("reimbursement", cv(
+            session.insert(
+                "reimbursement",
+                cv(
                     "id" to row.str("id"),
                     "ledgerId" to row.str("ledgerId"),
                     "originalEntryId" to row.str("entryId").takeIf { it.isNotBlank() },
@@ -412,12 +491,17 @@ object LegacyBackupImporter {
                     "targetAccountId" to row.str("accountId").takeIf { it.isNotBlank() },
                     "status" to status,
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
+                ),
+            )
+        }
+        insertReceiptsAndImports(session, snapshot, schemaVersion)
+    }
 
-            var receiptSeq = 0
-            settlementRows.forEach { row ->
-                insert("reimbursement_receipt", cv(
+    private fun insertReceiptsAndImports(session: InsertSession, snapshot: LegacySnapshot, schemaVersion: Int) {
+        snapshot.settlements.forEach { row ->
+            session.insert(
+                "reimbursement_receipt",
+                cv(
                     "id" to row.str("id"),
                     "claimId" to row.str("reimbursementId"),
                     "amountMinor" to row.long("amountMinor"),
@@ -425,14 +509,18 @@ object LegacyBackupImporter {
                     "entryId" to row.str("entryId").takeIf { it.isNotBlank() },
                     "occurredAt" to row.long("occurredAt"),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-            if (schemaVersion == 6) {
-                reimbursementRows.forEach { row ->
-                    val settledEntry = row.str("settledEntryId")
-                    if (row.str("status") == "settled" && settledEntry.isNotBlank()) {
-                        receiptSeq++
-                        insert("reimbursement_receipt", cv(
+                ),
+            )
+        }
+        if (schemaVersion == 6) {
+            var receiptSeq = 0
+            snapshot.reimbursements.forEach { row ->
+                val settledEntry = row.str("settledEntryId")
+                if (row.str("status") == "settled" && settledEntry.isNotBlank()) {
+                    receiptSeq++
+                    session.insert(
+                        "reimbursement_receipt",
+                        cv(
                             "id" to ("legacy-receipt-$receiptSeq"),
                             "claimId" to row.str("id"),
                             "amountMinor" to row.long("amountMinor"),
@@ -440,13 +528,15 @@ object LegacyBackupImporter {
                             "entryId" to settledEntry,
                             "occurredAt" to row.long("settledAt"),
                             "createdAt" to (row.long("settledAt").takeIf { it != 0L } ?: row.long("createdAt")),
-                        ))
-                    }
+                        ),
+                    )
                 }
             }
-
-            importBatchRows.forEach { row ->
-                insert("import_batch", cv(
+        }
+        snapshot.importBatches.forEach { row ->
+            session.insert(
+                "import_batch",
+                cv(
                     "id" to row.str("id"),
                     "ledgerId" to row.str("ledgerId"),
                     "fileName" to row.str("fileName"),
@@ -460,14 +550,15 @@ object LegacyBackupImporter {
                     "pendingRows" to row.long("pendingRows").toInt(),
                     "failedRows" to row.long("errorCount", row.long("failedRows")).toInt(),
                     "duplicateRows" to row.long("duplicateCount", row.long("duplicateRows")).toInt(),
-                ))
-            }
-
-            importRowRows.forEach { row ->
-                val status = row.str("status", ImportStatus.PENDING)
-                val issue = row.str("issue")
-                val detail = row.str("detail")
-                insert("import_row", cv(
+                ),
+            )
+        }
+        snapshot.importRows.forEach { row ->
+            val status = row.str("status", ImportStatus.PENDING)
+            val message = listOf(row.str("issue"), row.str("detail")).filter { it.isNotBlank() }.joinToString("；")
+            session.insert(
+                "import_row",
+                cv(
                     "id" to row.str("id"),
                     "batchId" to row.str("batchId"),
                     "rowIndex" to row.long("rowIndex").toInt(),
@@ -489,19 +580,14 @@ object LegacyBackupImporter {
                     "counterAccountId" to row.str("counterAccountId").takeIf { it.isNotBlank() },
                     "status" to status,
                     "entryId" to row.str("entryId").takeIf { it.isNotBlank() },
-                    "message" to listOf(issue, detail).filter { it.isNotBlank() }.joinToString("；"),
+                    "message" to message,
                     "selected" to (status != ImportStatus.IMPORTED && status != ImportStatus.SKIPPED),
                     "userModified" to false,
                     "undoStatus" to row.str("undoStatus"),
                     "createdAt" to row.long("createdAt"),
-                ))
-            }
-            // 旧账户的开账日可能晚于旧流水：与启动修复同口径前移（期初为 0 时余额不变），不让流水被静默排除。
-            healOpeningDates(db.accountDao(), now)
+                ),
+            )
         }
-
-        warnings += "旧备份导入完成：${counts.values.sum()} 行；旧文件未被修改。"
-        return LegacyImportReport(formatVersion, schemaVersion, counts, warnings)
     }
 
     // ---------------------------------------------------------------- helpers

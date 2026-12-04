@@ -4,12 +4,13 @@ build:
 
 config:
   validation: true
-  warningsAsErrors: false
+  warningsAsErrors: true
 
 complexity:
   LargeClass:
     active: true
     threshold: 600
+    excludes: ['**/test/**', '**/androidTest/**']
   LongMethod:
     active: true
     threshold: 150
@@ -39,4 +40,30 @@ style:
   MagicNumber:
     active: false
   ReturnCount:
+    active: false
+
+formatting:
+  active: true
+  autoCorrect: false
+  MaximumLineLength:
+    active: false
+  ImportOrdering:
+    active: false
+  ArgumentListWrapping:
+    active: false
+  ParameterListWrapping:
+    active: false
+  MultiLineIfElse:
+    active: false
+  ChainWrapping:
+    active: false
+  Wrapping:
+    active: false
+  Filename:
+    active: false
+  Indentation:
+    active: false
+  PropertyWrapping:
+    active: false
+  SpacingBetweenDeclarationsWithAnnotations:
     active: false

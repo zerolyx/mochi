@@ -1,8 +1,5 @@
 package com.mochi.ledger.ui.glyph
 
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import com.mochi.ledger.ui.GlyphScope
 
 internal fun GlyphScope.navHome() {

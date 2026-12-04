@@ -109,6 +109,18 @@ object QuickEntryParser {
         "利息" to "利息",
     )
 
+    private data class AmountExtraction(
+        val text: String,
+        val minor: Long?,
+        val multipleCandidates: Boolean,
+    )
+
+    private data class TimelineMatch(
+        val occurredAt: Long,
+        val explicitTime: LocalTime?,
+        val dateInvalid: Boolean,
+    )
+
     fun parse(
         raw: String,
         accounts: List<AccountEntity>,
@@ -120,9 +132,81 @@ object QuickEntryParser {
         val hints = mutableListOf<String>()
         val incomeCategory = CategoryLanguageMatcher.find(categories.filter { it.entryType == "income" }, text)
         val expenseCategory = CategoryLanguageMatcher.find(categories.filter { it.entryType == "expense" }, text)
-        val hasExpenseWording = expenseWords.any { text.contains(it) }
+        val type = inferType(text, incomeCategory, expenseCategory)
 
-        val type = when {
+        val timeline = resolveTimeline(text, now, zone)
+        if (timeline.dateInvalid) hints += "日期没看懂，先按今天记；点日期可改"
+
+        val amount = extractAmount(text)
+        appendAmountAndTypeHints(amount, type, hints)
+
+        val period = parsePeriod(text)
+        val sharedSuggestion = if (type == EntryType.INCOME) incomeCategory else expenseCategory
+        val category = matchCategory(text, categories, type, period, sharedSuggestion)
+        if (category == null) hints += "分类待确认"
+
+        val accountMatch = matchAccount(text, accounts, type)
+        appendAccountHints(accountMatch, type, hints)
+
+        val merchant = cleanMerchant(text, amount.text, category?.name, accountMatch.account?.name)
+            .ifBlank { category?.name ?: "" }
+        val note = if (merchant.isBlank()) text else ""
+
+        return QuickDraft(
+            raw = text,
+            type = type,
+            amountMinor = amount.minor,
+            amountText = amount.text,
+            categoryId = category?.id,
+            accountId = accountMatch.account?.id,
+            occurredAt = timeline.occurredAt,
+            timeKnown = timeline.explicitTime != null,
+            merchant = merchant,
+            note = note,
+            hints = hints,
+        )
+    }
+
+    private fun resolveTimeline(text: String, now: Long, zone: ZoneId): TimelineMatch {
+        val parsedDate = parseDate(text, now, zone)
+        val date = parsedDate ?: Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val explicitTime = parseTime(text)
+        val time = explicitTime ?: Instant.ofEpochMilli(now).atZone(zone).toLocalTime()
+        return TimelineMatch(
+            occurredAt = date.atTime(time).atZone(zone).toInstant().toEpochMilli(),
+            explicitTime = explicitTime,
+            dateInvalid = parsedDate == null && datePattern.containsMatchIn(text),
+        )
+    }
+
+    private fun appendAmountAndTypeHints(
+        amount: AmountExtraction,
+        type: String,
+        hints: MutableList<String>,
+    ) {
+        if (amount.minor == null) hints += "没找到金额，先手动填"
+        else if (amount.multipleCandidates) hints += "识别到多个数字，已取 ${amount.text} 当金额；不对可手动改"
+        if (type == EntryType.REFUND) hints += "退款要在记账页选择原支出，保存后自动冲减这笔支出"
+    }
+
+    private fun appendAccountHints(
+        accountMatch: AccountMatch,
+        type: String,
+        hints: MutableList<String>,
+    ) {
+        accountMatch.hint?.let { hints += it }
+        if (accountMatch.account == null && accountMatch.hint == null) {
+            hints += if (type == EntryType.INCOME) "收入请选择一个资产账户" else "未指定账户，默认只记账不影响资产"
+        }
+    }
+
+    private fun inferType(
+        text: String,
+        incomeCategory: CategoryEntity?,
+        expenseCategory: CategoryEntity?,
+    ): String {
+        val hasExpenseWording = expenseWords.any { text.contains(it) }
+        return when {
             text.contains("退款") -> EntryType.REFUND
             text.contains("报销") -> EntryType.REIMBURSEMENT
             text.contains("转账") -> EntryType.TRANSFER
@@ -133,22 +217,10 @@ object QuickEntryParser {
             incomeCategory != null && !hasExpenseWording -> EntryType.INCOME
             else -> EntryType.EXPENSE
         }
+    }
 
-        val parsedDate = parseDate(text, now, zone)
-        val date = parsedDate ?: run {
-            if (datePattern.containsMatchIn(text)) {
-                hints += "日期没看懂，先按今天记；点日期可改"
-            }
-            Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        }
-        val period = parsePeriod(text)
-        val explicitTime = parseTime(text)
-        val time = explicitTime ?: Instant.ofEpochMilli(now).atZone(zone).toLocalTime()
-        val occurredAt = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
-
-        val amountSource = text
-            .replace(datePattern, " ")
-            .replace(timePattern, " ")
+    private fun extractAmount(text: String): AmountExtraction {
+        val amountSource = text.replace(datePattern, " ").replace(timePattern, " ")
         val amounts = amountPattern.findAll(amountSource).mapNotNull { m ->
             val value = m.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
             if (value <= 0) return@mapNotNull null
@@ -161,39 +233,7 @@ object QuickEntryParser {
             ?: amounts.maxByOrNull { it.first }
         val amountText = picked?.second.orEmpty()
         val amountMinor = amountText.takeIf { it.isNotEmpty() }?.let { Money.parsePositiveMinor(it) }
-        if (amountMinor == null) hints += "没找到金额，先手动填"
-        else if (amounts.size > 1) hints += "识别到多个数字，已取 $amountText 当金额；不对可手动改"
-        if (type == EntryType.REFUND) hints += "退款要在记账页选择原支出，保存后自动冲减这笔支出"
-
-        val sharedSuggestion = if (type == EntryType.INCOME) incomeCategory else expenseCategory
-        val category = matchCategory(text, categories, type, period, sharedSuggestion)
-        if (category == null) hints += "分类待确认"
-
-        val accountMatch = matchAccount(text, accounts, type)
-        val account = accountMatch.account
-        accountMatch.hint?.let { hints += it }
-        if (account == null && type != EntryType.INCOME && accountMatch.hint == null) {
-            hints += "未指定账户，默认只记账不影响资产"
-        }
-        if (type == EntryType.INCOME && account == null) hints += "收入请选择一个资产账户"
-
-        val merchant = cleanMerchant(text, amountText, category?.name, account?.name)
-            .ifBlank { category?.name ?: "" }
-        val note = if (merchant.isBlank()) text else ""
-
-        return QuickDraft(
-            raw = text,
-            type = type,
-            amountMinor = amountMinor,
-            amountText = amountText,
-            categoryId = category?.id,
-            accountId = account?.id,
-            occurredAt = occurredAt,
-            timeKnown = explicitTime != null,
-            merchant = merchant,
-            note = note,
-            hints = hints,
-        )
+        return AmountExtraction(amountText, amountMinor, amounts.size > 1)
     }
 
     private fun parseDate(text: String, now: Long, zone: ZoneId): LocalDate? {
@@ -267,36 +307,37 @@ object QuickEntryParser {
         period: String?,
         sharedSuggestion: CategoryEntity?,
     ): CategoryEntity? {
-        val targetType = when (type) {
-            EntryType.INCOME -> "income"
-            EntryType.TRANSFER -> return null
-            EntryType.REIMBURSEMENT -> "expense"
-            else -> "expense"
-        }
+        if (type == EntryType.TRANSFER) return null
+        val targetType = if (type == EntryType.INCOME) "income" else "expense"
         val active = categories.filter { !it.archived && it.entryType == targetType }
-        explicitCategory.find(text)?.groupValues?.get(1)?.trim()?.let { requested ->
-            val exact = active.filter { it.name.equals(requested, ignoreCase = true) }
-            if (exact.size == 1) return exact.single()
-        }
+        findExplicitCategory(text, active)?.let { return it }
         if (sharedSuggestion != null) return sharedSuggestion
         // 别名先映射到标准名，再找最长命中的分类，避免"早餐"命中"餐"这类短词。
-        val aliasHit = categoryAliases.entries
-            .filter { text.contains(it.key) }
-            .maxByOrNull { it.key.length }
-            ?.value
-            ?.let { preferred ->
-                if (active.any { it.name == preferred }) preferred else categoryAliasFallbacks[preferred] ?: preferred
-            }
-            ?: if (text.contains("吃饭")) mealCategoryFor(period) else null
-        val candidates = active.mapNotNull { category ->
+        val aliasHit = resolveAliasHit(text, active, period)
+        return active.mapNotNull { category ->
             val hitName = when {
                 text.contains(category.name) -> category.name
                 aliasHit != null && category.name == aliasHit -> aliasHit
                 else -> null
             } ?: return@mapNotNull null
             Triple(category, hitName, hitName.length)
+        }.maxByOrNull { it.third }?.first
+    }
+
+    private fun findExplicitCategory(text: String, active: List<CategoryEntity>): CategoryEntity? {
+        val requested = explicitCategory.find(text)?.groupValues?.get(1)?.trim() ?: return null
+        return active.filter { it.name.equals(requested, ignoreCase = true) }.singleOrNull()
+    }
+
+    private fun resolveAliasHit(text: String, active: List<CategoryEntity>, period: String?): String? {
+        val mapped = categoryAliases.entries
+            .filter { text.contains(it.key) }
+            .maxByOrNull { it.key.length }
+            ?.value
+        if (mapped != null) {
+            return if (active.any { it.name == mapped }) mapped else categoryAliasFallbacks[mapped] ?: mapped
         }
-        return candidates.maxByOrNull { it.third }?.first
+        return if (text.contains("吃饭")) mealCategoryFor(period) else null
     }
 
     private fun mealCategoryFor(period: String?): String = when (period) {

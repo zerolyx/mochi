@@ -47,7 +47,6 @@ object MochiMotion {
     fun <T> pageSlide(): TweenSpec<T> =
         tween(durationMillis = slowMillis, easing = EnterEase)
 
-
     // ── 时长令牌 ────────────────────────────────────────────────
     // 之前 460/260/220/180/170/160/150/140/120/100 散在 8 个文件里，改一处得全局搜。
     // 现在只留四个档位，含义固定，新动画一律从这里取。

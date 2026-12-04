@@ -4,12 +4,7 @@ import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.data.ImportCategoryRule
 import com.mochi.ledger.domain.Money
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 data class ParsedBillRow(
     val rowIndex: Int,
@@ -78,12 +73,57 @@ object BillParser {
     private val subCategoryKeys = listOf("二级分类", "子分类", "小类", "明细分类")
     private val feeKeys = listOf("手续费", "服务费")
     private val statusKeys = listOf("当前状态", "交易状态", "资金状态", "状态")
-    private val headerKeywords = (timeKeys + amountKeys + debitKeys + creditKeys + directionKeys + typeKeys +
-        merchantKeys + noteKeys + txIdKeys + paymentKeys + categoryKeys + statusKeys).distinct()
+    private val headerKeywords = (
+        timeKeys + amountKeys + debitKeys + creditKeys + directionKeys + typeKeys +
+            merchantKeys + noteKeys + txIdKeys + paymentKeys + categoryKeys + statusKeys
+        ).distinct()
     private val ownerNicknameRegex = Regex("""微信昵称[：:]\s*\[([^\]]+)]""")
     private val serviceFeeRegex = Regex("""(?:服务费|手续费)[¥￥]?\s*([0-9]+(?:\.[0-9]{1,2})?)""")
-    private val bankFileHints = listOf("银行", "bank", "工行", "工商", "招行", "招商", "建行", "建设", "农行", "农业", "中行", "交行", "交通", "中信", "平安", "信用卡", "储蓄卡")
+    private val bankFileHints = listOf(
+        "银行", "bank", "工行", "工商", "招行", "招商", "建行", "建设",
+        "农行", "农业", "中行", "交行", "交通", "中信", "平安", "信用卡", "储蓄卡",
+    )
+    private val bankHeaderHints = listOf("借方发生额", "贷方发生额", "记账日期", "对方户名", "钞汇", "卡号后四位")
     private val ledgerFileHints = listOf("钱迹", "一木", "随手记", "鲨鱼", "喵喵", "qianji", "yimu")
+    private val internalTransferHints = listOf(
+        "跨行转账", "本行转账", "卡内互转", "朝朝宝", "余利宝", "活期宝",
+        "银证转账", "理财申购", "理财赎回", "基金申购", "基金赎回",
+    )
+    private val transferPhraseHints = listOf("钱包转到", "转到零钱", "转入零钱", "转出到", "余额转入")
+
+    private data class ColumnIndices(
+        val time: Int?,
+        val dateOnly: Int?,
+        val clockOnly: Int?,
+        val amount: Int?,
+        val debit: Int?,
+        val credit: Int?,
+        val direction: Int?,
+        val type: Int?,
+        val merchant: Int?,
+        val item: Int?,
+        val note: Int?,
+        val txId: Int?,
+        val merchantOrder: Int?,
+        val payment: Int?,
+        val toAccount: Int?,
+        val category: Int?,
+        val subCategory: Int?,
+        val fee: Int?,
+        val status: Int?,
+    )
+
+    private data class ParseContext(
+        val platform: String,
+        val fileHash: String,
+        val ownerNickname: String?,
+        val zone: ZoneId,
+        val categories: List<CategoryEntity>,
+        val historyHints: Map<String, String>,
+        val customRules: List<ImportCategoryRule>,
+        val seenKeys: MutableSet<String> = mutableSetOf(),
+        val fingerprintCounts: MutableMap<String, Int> = mutableMapOf(),
+    )
 
     fun detectPlatform(fileName: String, header: List<String>): String {
         val name = fileName.lowercase()
@@ -91,15 +131,20 @@ object BillParser {
         return when {
             name.contains("微信") || name.contains("wechat") || headerText.contains("微信") -> "wechat"
             name.contains("支付宝") || name.contains("alipay") || headerText.contains("支付宝") -> "alipay"
-            ledgerFileHints.any { name.contains(it) } ||
-                (column(header, categoryKeys) != null && (column(header, paymentKeys) != null || column(header, directionKeys) != null)) -> "ledger"
-            bankFileHints.any { name.contains(it) } ||
-                headerText.contains("借方发生额") || headerText.contains("贷方发生额") ||
-                headerText.contains("记账日期") || headerText.contains("对方户名") ||
-                headerText.contains("钞汇") || headerText.contains("卡号后四位") -> "bank"
+            isLedgerExport(name, header) -> "ledger"
+            isBankStatement(name, headerText) -> "bank"
             else -> "generic"
         }
     }
+
+    private fun isLedgerExport(name: String, header: List<String>): Boolean {
+        val hasCategoryAndAccount = column(header, categoryKeys) != null &&
+            (column(header, paymentKeys) != null || column(header, directionKeys) != null)
+        return ledgerFileHints.any { name.contains(it) } || hasCategoryAndAccount
+    }
+
+    private fun isBankStatement(name: String, headerText: String): Boolean =
+        bankFileHints.any { name.contains(it) } || bankHeaderHints.any { headerText.contains(it) }
 
     fun parse(
         table: RawTable,
@@ -118,31 +163,10 @@ object BillParser {
                 rows = emptyList(),
                 fatalError = "没找到表头。请确认文件是微信/支付宝/银行卡或通用记账软件导出的账单，且保留字段名行。",
             )
-        val ownerNickname = extractOwnerNickname(table.rows.take(headerIndex))
         val header = table.rows[headerIndex]
         val platform = detectPlatform(table.fileName, header)
-        val timeCol = column(header, timeKeys)
-        val dateOnlyCol = column(header, dateOnlyKeys)
-        val clockOnlyCol = column(header, clockOnlyKeys)?.takeIf { it != dateOnlyCol }
-        val amountCol = column(header, amountKeys, exclude = listOf("余额", "可用额度", "手续费", "服务费", "积分"))
-            ?: column(header, listOf("成功退款", "退款金额"))
-        val debitCol = column(header, debitKeys, exclude = listOf("余额"))
-        val creditCol = column(header, creditKeys, exclude = listOf("余额"))
-        val directionCol = column(header, directionKeys)
-        val typeCol = column(header, typeKeys)
-        val merchantCol = column(header, merchantKeys)
-        val itemCol = column(header, itemKeys)?.takeIf { it != typeCol && it != merchantCol }
-        val noteCol = column(header, noteKeys)?.takeIf { it != typeCol && it != itemCol }
-        val txIdCol = column(header, txIdKeys)
-        val merchantOrderCol = column(header, merchantOrderKeys)
-        val paymentCol = column(header, paymentKeys, exclude = listOf("对方"))
-        val toAccountCol = column(header, toAccountKeys)
-        val categoryCol = column(header, categoryKeys, exclude = listOf("子分类", "二级分类"))
-        val subCategoryCol = column(header, subCategoryKeys)
-        val feeCol = column(header, feeKeys)
-        val statusCol = column(header, statusKeys)
-
-        if (amountCol == null && debitCol == null && creditCol == null) {
+        val cols = resolveColumns(header)
+        if (cols.amount == null && cols.debit == null && cols.credit == null) {
             return ParsedBillFile(
                 sourcePlatform = platform,
                 headerRowIndex = headerIndex,
@@ -153,149 +177,24 @@ object BillParser {
             )
         }
 
+        val ctx = ParseContext(
+            platform = platform,
+            fileHash = fileHash,
+            ownerNickname = extractOwnerNickname(table.rows.take(headerIndex)),
+            zone = zone,
+            categories = categories,
+            historyHints = historyHints,
+            customRules = customRules,
+        )
         val result = mutableListOf<ParsedBillRow>()
         var summaryRows = 0
-        val seenKeys = mutableSetOf<String>()
-        val fingerprintCounts = mutableMapOf<String, Int>()
         for (index in headerIndex + 1 until table.rows.size) {
             val row = table.rows[index]
-            if (row.all { it.isBlank() }) continue
-            val first = row.firstOrNull().orEmpty()
-            if (first.contains("合计") || first.contains("总计") || first.contains("共 ") || first.contains("共记")) {
+            if (isSummaryRow(row)) {
                 summaryRows++
-                continue
+            } else if (!row.all { it.isBlank() }) {
+                result += parseDataRow(index, row, cols, ctx)
             }
-            val dateOnlyRaw = row.getOrNull(dateOnlyCol ?: -1).orEmpty().trim()
-            val clockOnlyRaw = row.getOrNull(clockOnlyCol ?: -1).orEmpty().trim()
-            val timeRaw = combineDateAndTime(
-                primaryTime = row.getOrNull(timeCol ?: -1).orEmpty(),
-                dateOnly = dateOnlyRaw,
-                clockOnly = clockOnlyRaw,
-            )
-            val parsedAmount = resolveRowAmount(
-                rawAmountCell = row.getOrNull(amountCol ?: -1).orEmpty(),
-                rawDebitCell = row.getOrNull(debitCol ?: -1).orEmpty(),
-                rawCreditCell = row.getOrNull(creditCol ?: -1).orEmpty(),
-            )
-            val amountRaw = parsedAmount.displayText
-            var amountMinor = parsedAmount.signedMinor
-            val effectiveDirectionRaw = row.getOrNull(directionCol ?: -1).orEmpty().ifBlank { parsedAmount.inferredDirection }
-            val typeRaw = row.getOrNull(typeCol ?: -1).orEmpty()
-            val merchantRaw = cleanCell(row.getOrNull(merchantCol ?: -1).orEmpty())
-            val item = cleanCell(row.getOrNull(itemCol ?: -1).orEmpty())
-            val noteRaw = cleanCell(row.getOrNull(noteCol ?: -1).orEmpty())
-            val txId = cleanCell(row.getOrNull(txIdCol ?: -1).orEmpty())
-            val merchantOrderId = cleanCell(row.getOrNull(merchantOrderCol ?: -1).orEmpty())
-            val payment = cleanCell(row.getOrNull(paymentCol ?: -1).orEmpty())
-            val toAccount = cleanCell(row.getOrNull(toAccountCol ?: -1).orEmpty())
-            val rawCategory = cleanCell(row.getOrNull(categoryCol ?: -1).orEmpty())
-            val rawSubCategory = cleanCell(row.getOrNull(subCategoryCol ?: -1).orEmpty())
-            val rawFeeCell = cleanCell(row.getOrNull(feeCol ?: -1).orEmpty())
-            val status = cleanCell(row.getOrNull(statusCol ?: -1).orEmpty())
-
-            val parsedTime = parseTime(timeRaw, zone)
-            val type = classifyType(
-                direction = effectiveDirectionRaw,
-                typeRaw = typeRaw,
-                status = status,
-                amountRaw = amountRaw,
-                amountMinor = amountMinor,
-                merchant = merchantRaw,
-                item = item,
-                note = noteRaw,
-                ownerNickname = ownerNickname,
-            )
-            var message = ""
-            if (parsedTime == null) message = "缺少可识别的时间"
-            if (amountMinor == null || amountMinor == 0L) message = listOf(message, "缺少有效金额").filter { it.isNotBlank() }.joinToString("；")
-            val amount = amountMinor?.let { kotlin.math.abs(it) }
-            if (amount == 0L) {
-                result += rowOf(
-                    index, row, effectiveDirectionRaw, amountRaw, txId, EntryType.EXPENSE, null,
-                    parsedTime?.first, parsedTime?.second ?: false, merchantRaw, item, noteRaw,
-                    categoryId = null, suggested = "", payment, null, message.ifBlank { "金额为 0" },
-                    rawStatus = status, rawType = typeRaw, rawMerchantOrderId = merchantOrderId, feeMinor = 0L,
-                    rawCategory = rawCategory, rawSubCategory = rawSubCategory, counterAccountName = toAccount,
-                )
-                continue
-            }
-            val cleanMerchant = if (type == EntryType.REFUND) {
-                merchantRaw
-            } else {
-                merchantRaw.ifBlank { item }.ifBlank { if (type == EntryType.TRANSFER) "转账" else "未填写商户" }
-            }
-            val occurredAt = parsedTime?.first
-            val timeKnown = parsedTime?.second ?: false
-            val category = BillCategoryClassifier.classify(
-                merchant = cleanMerchant,
-                item = item,
-                noteRaw = noteRaw,
-                rawType = typeRaw,
-                type = type,
-                amountMinor = amount,
-                occurredAt = occurredAt,
-                timeKnown = timeKnown,
-                zone = zone,
-                categories = categories,
-                historyHints = historyHints,
-                customRules = customRules,
-                rawCategory = rawCategory,
-                rawSubCategory = rawSubCategory,
-                explicitLedgerCategory = platform == "ledger" || rawSubCategory.isNotBlank(),
-            )
-            val feeFromNote = extractFeeMinor(noteRaw)
-            val feeFromCell = parseLoosePositiveMinor(rawFeeCell) ?: 0L
-            val feeMinor = maxOf(feeFromNote, feeFromCell)
-            val effectiveNoteRaw = if (feeFromCell > 0L && feeFromNote == 0L) {
-                listOf(noteRaw, "服务费¥${Money.inputText(feeFromCell)}").filter { it.isNotBlank() }.joinToString(" · ")
-            } else {
-                noteRaw
-            }
-            val key = when {
-                txId.isNotBlank() -> "$platform:$txId"
-                occurredAt != null && amount != null -> {
-                    val baseFp = fallbackBaseFingerprint(platform, occurredAt, type, amount, cleanMerchant)
-                    val occ = (fingerprintCounts[baseFp] ?: 0) + 1
-                    fingerprintCounts[baseFp] = occ
-                    fallbackExternalKey(platform, occurredAt, type, amount, cleanMerchant, occ)
-                }
-                else -> "$platform:$fileHash:$index"
-            }
-            var duplicateInFile = false
-            if (txId.isNotBlank() && !seenKeys.add(key)) {
-                duplicateInFile = true
-                message = listOf(message, "同一文件里交易号重复").filter { it.isNotBlank() }.joinToString("；")
-            }
-            if (occurredAt != null && type in setOf(EntryType.EXPENSE, EntryType.INCOME) && occurredAt > System.currentTimeMillis()) {
-                message = listOf(message, "时间在当前之后").filter { it.isNotBlank() }.joinToString("；")
-            }
-            result += rowOf(
-                index = index,
-                row = row,
-                direction = effectiveDirectionRaw,
-                amountRaw = amountRaw,
-                txId = txId,
-                type = type,
-                amountMinor = amount,
-                occurredAt = occurredAt,
-                timeKnown = timeKnown,
-                merchant = cleanMerchant,
-                item = item,
-                noteRaw = effectiveNoteRaw,
-                categoryId = category?.id,
-                suggested = category?.name.orEmpty(),
-                accountName = payment,
-                externalKey = key,
-                message = message,
-                rawStatus = status,
-                duplicateInFile = duplicateInFile,
-                rawType = typeRaw,
-                rawMerchantOrderId = merchantOrderId,
-                feeMinor = feeMinor,
-                rawCategory = rawCategory,
-                rawSubCategory = rawSubCategory,
-                counterAccountName = toAccount,
-            )
         }
         return ParsedBillFile(
             sourcePlatform = platform,
@@ -305,6 +204,268 @@ object BillParser {
             rows = result,
         )
     }
+
+    private fun resolveColumns(header: List<String>): ColumnIndices {
+        val dateOnlyCol = column(header, dateOnlyKeys)
+        val typeCol = column(header, typeKeys)
+        val merchantCol = column(header, merchantKeys)
+        val itemCol = column(header, itemKeys)?.takeIf { it != typeCol && it != merchantCol }
+        return ColumnIndices(
+            time = column(header, timeKeys),
+            dateOnly = dateOnlyCol,
+            clockOnly = column(header, clockOnlyKeys)?.takeIf { it != dateOnlyCol },
+            amount = column(header, amountKeys, exclude = listOf("余额", "可用额度", "手续费", "服务费", "积分"))
+                ?: column(header, listOf("成功退款", "退款金额")),
+            debit = column(header, debitKeys, exclude = listOf("余额")),
+            credit = column(header, creditKeys, exclude = listOf("余额")),
+            direction = column(header, directionKeys),
+            type = typeCol,
+            merchant = merchantCol,
+            item = itemCol,
+            note = column(header, noteKeys)?.takeIf { it != typeCol && it != itemCol },
+            txId = column(header, txIdKeys),
+            merchantOrder = column(header, merchantOrderKeys),
+            payment = column(header, paymentKeys, exclude = listOf("对方")),
+            toAccount = column(header, toAccountKeys),
+            category = column(header, categoryKeys, exclude = listOf("子分类", "二级分类")),
+            subCategory = column(header, subCategoryKeys),
+            fee = column(header, feeKeys),
+            status = column(header, statusKeys),
+        )
+    }
+
+    private fun isSummaryRow(row: List<String>): Boolean {
+        val first = row.firstOrNull().orEmpty()
+        return first.contains("合计") || first.contains("总计") || first.contains("共 ") || first.contains("共记")
+    }
+
+    private data class RawRowFields(
+        val effectiveDirection: String,
+        val parsedAmount: BillTimeAndAmountParser.ResolvedAmount,
+        val typeRaw: String,
+        val merchantRaw: String,
+        val item: String,
+        val noteRaw: String,
+        val txId: String,
+        val merchantOrderId: String,
+        val payment: String,
+        val toAccount: String,
+        val rawCategory: String,
+        val rawSubCategory: String,
+        val rawFeeCell: String,
+        val status: String,
+        val timeRaw: String,
+    )
+
+    private fun List<String>.rawCell(col: Int?): String =
+        if (col != null && col in indices) this[col] else ""
+
+    private fun List<String>.cleanField(col: Int?): String = cleanCell(rawCell(col))
+
+    private fun extractRowFields(row: List<String>, cols: ColumnIndices): RawRowFields {
+        val parsedAmount = BillTimeAndAmountParser.resolveRowAmount(
+            rawAmountCell = row.rawCell(cols.amount),
+            rawDebitCell = row.rawCell(cols.debit),
+            rawCreditCell = row.rawCell(cols.credit),
+        )
+        return RawRowFields(
+            effectiveDirection = row.rawCell(cols.direction).ifBlank { parsedAmount.inferredDirection },
+            parsedAmount = parsedAmount,
+            typeRaw = row.rawCell(cols.type),
+            merchantRaw = row.cleanField(cols.merchant),
+            item = row.cleanField(cols.item),
+            noteRaw = row.cleanField(cols.note),
+            txId = row.cleanField(cols.txId),
+            merchantOrderId = row.cleanField(cols.merchantOrder),
+            payment = row.cleanField(cols.payment),
+            toAccount = row.cleanField(cols.toAccount),
+            rawCategory = row.cleanField(cols.category),
+            rawSubCategory = row.cleanField(cols.subCategory),
+            rawFeeCell = row.cleanField(cols.fee),
+            status = row.cleanField(cols.status),
+            timeRaw = BillTimeAndAmountParser.combineDateAndTime(
+                primaryTime = row.rawCell(cols.time),
+                dateOnly = row.rawCell(cols.dateOnly).trim(),
+                clockOnly = row.rawCell(cols.clockOnly).trim(),
+            ),
+        )
+    }
+
+    private fun parseDataRow(index: Int, row: List<String>, cols: ColumnIndices, ctx: ParseContext): ParsedBillRow {
+        val fields = extractRowFields(row, cols)
+        val parsedTime = BillTimeAndAmountParser.parseTime(fields.timeRaw, ctx.zone)
+        val occurredAt = parsedTime?.first
+        val timeKnown = parsedTime?.second ?: false
+        val amountMinor = fields.parsedAmount.signedMinor
+        val type = classifyType(
+            direction = fields.effectiveDirection,
+            typeRaw = fields.typeRaw,
+            status = fields.status,
+            amountRaw = fields.parsedAmount.displayText,
+            amountMinor = amountMinor,
+            merchant = fields.merchantRaw,
+            item = fields.item,
+            note = fields.noteRaw,
+            ownerNickname = ctx.ownerNickname,
+        )
+        val baseMessage = buildList {
+            if (parsedTime == null) add("缺少可识别的时间")
+            if (amountMinor == null || amountMinor == 0L) add("缺少有效金额")
+        }.joinToString("；")
+
+        val amount = amountMinor?.let { kotlin.math.abs(it) }
+        if (amount == 0L) {
+            return buildZeroAmountRow(index, row, fields, occurredAt, timeKnown, baseMessage)
+        }
+        return buildNonZeroRow(index, row, fields, type, amount, occurredAt, timeKnown, baseMessage, ctx)
+    }
+
+    private fun buildZeroAmountRow(
+        index: Int,
+        row: List<String>,
+        fields: RawRowFields,
+        occurredAt: Long?,
+        timeKnown: Boolean,
+        baseMessage: String,
+    ): ParsedBillRow = ParsedBillRow(
+        rowIndex = index,
+        rawLine = row.joinToString(","),
+        rawCells = row.joinToString("\u001F"),
+        rawDirection = fields.effectiveDirection,
+        rawAmount = fields.parsedAmount.displayText,
+        rawTransactionId = fields.txId,
+        rawStatus = fields.status,
+        type = EntryType.EXPENSE,
+        amountMinor = null,
+        occurredAt = occurredAt,
+        timeKnown = timeKnown,
+        merchant = fields.merchantRaw.take(80),
+        note = formatCleanNote(fields.item, fields.merchantRaw, fields.noteRaw),
+        categoryId = null,
+        suggestedCategoryName = "",
+        accountName = fields.payment,
+        externalKey = null,
+        message = baseMessage.ifBlank { "金额为 0" },
+        rawType = fields.typeRaw,
+        rawMerchantOrderId = fields.merchantOrderId,
+        feeMinor = 0L,
+        rawCategory = fields.rawCategory,
+        rawSubCategory = fields.rawSubCategory,
+        counterAccountName = fields.toAccount,
+    )
+
+    private fun buildNonZeroRow(
+        index: Int,
+        row: List<String>,
+        fields: RawRowFields,
+        type: String,
+        amount: Long?,
+        occurredAt: Long?,
+        timeKnown: Boolean,
+        baseMessage: String,
+        ctx: ParseContext,
+    ): ParsedBillRow {
+        val cleanMerchant = resolveMerchantName(type, fields.merchantRaw, fields.item)
+        val category = BillCategoryClassifier.classify(
+            BillCategoryInput(
+                merchant = cleanMerchant,
+                item = fields.item,
+                noteRaw = fields.noteRaw,
+                rawType = fields.typeRaw,
+                type = type,
+                amountMinor = amount,
+                occurredAt = occurredAt,
+                timeKnown = timeKnown,
+                zone = ctx.zone,
+                categories = ctx.categories,
+                historyHints = ctx.historyHints,
+                customRules = ctx.customRules,
+                rawCategory = fields.rawCategory,
+                rawSubCategory = fields.rawSubCategory,
+                explicitLedgerCategory = ctx.platform == "ledger" || fields.rawSubCategory.isNotBlank(),
+            ),
+        )
+        val feeFromNote = extractFeeMinor(fields.noteRaw)
+        val feeFromCell = BillTimeAndAmountParser.parseLoosePositiveMinor(fields.rawFeeCell) ?: 0L
+        val feeMinor = maxOf(feeFromNote, feeFromCell)
+        val effectiveNoteRaw = if (feeFromCell > 0L && feeFromNote == 0L) {
+            listOf(fields.noteRaw, "服务费¥${Money.inputText(feeFromCell)}").filter { it.isNotBlank() }.joinToString(" · ")
+        } else {
+            fields.noteRaw
+        }
+        val key = resolveExternalKey(index, fields.txId, type, amount, cleanMerchant, occurredAt, ctx)
+        val duplicateInFile = fields.txId.isNotBlank() && !ctx.seenKeys.add(key)
+        val message = buildRowMessage(baseMessage, duplicateInFile, occurredAt, type)
+        return ParsedBillRow(
+            rowIndex = index,
+            rawLine = row.joinToString(","),
+            rawCells = row.joinToString("\u001F"),
+            rawDirection = fields.effectiveDirection,
+            rawAmount = fields.parsedAmount.displayText,
+            rawTransactionId = fields.txId,
+            rawStatus = fields.status,
+            type = type,
+            amountMinor = amount,
+            occurredAt = occurredAt,
+            timeKnown = timeKnown,
+            merchant = cleanMerchant.take(80),
+            note = formatCleanNote(fields.item, cleanMerchant, effectiveNoteRaw),
+            categoryId = category?.id,
+            suggestedCategoryName = category?.name.orEmpty(),
+            accountName = fields.payment,
+            externalKey = key,
+            message = message,
+            duplicateInFile = duplicateInFile,
+            rawType = fields.typeRaw,
+            rawMerchantOrderId = fields.merchantOrderId,
+            feeMinor = feeMinor,
+            rawCategory = fields.rawCategory,
+            rawSubCategory = fields.rawSubCategory,
+            counterAccountName = fields.toAccount,
+        )
+    }
+
+    private fun resolveMerchantName(type: String, merchantRaw: String, item: String): String {
+        if (type == EntryType.REFUND) return merchantRaw
+        val fallback = if (type == EntryType.TRANSFER) "转账" else "未填写商户"
+        return merchantRaw.ifBlank { item }.ifBlank { fallback }
+    }
+
+    private fun buildRowMessage(base: String, duplicateInFile: Boolean, occurredAt: Long?, type: String): String {
+        val parts = mutableListOf<String>()
+        if (base.isNotBlank()) parts += base
+        if (duplicateInFile) parts += "同一文件里交易号重复"
+        val futureNormalEntry = occurredAt != null &&
+            type in setOf(EntryType.EXPENSE, EntryType.INCOME) &&
+            occurredAt > System.currentTimeMillis()
+        if (futureNormalEntry) parts += "时间在当前之后"
+        return parts.joinToString("；")
+    }
+
+    private fun resolveExternalKey(
+        index: Int,
+        txId: String,
+        type: String,
+        amount: Long?,
+        cleanMerchant: String,
+        occurredAt: Long?,
+        ctx: ParseContext,
+    ): String = when {
+        txId.isNotBlank() -> "${ctx.platform}:$txId"
+        occurredAt != null && amount != null -> {
+            val baseFp = fallbackBaseFingerprint(ctx.platform, occurredAt, type, amount, cleanMerchant)
+            val occ = (ctx.fingerprintCounts[baseFp] ?: 0) + 1
+            ctx.fingerprintCounts[baseFp] = occ
+            fallbackExternalKey(ctx.platform, occurredAt, type, amount, cleanMerchant, occ)
+        }
+        else -> "${ctx.platform}:${ctx.fileHash}:$index"
+    }
+
+    private fun formatCleanNote(item: String, merchant: String, noteRaw: String): String = when {
+        item.isNotBlank() && item != merchant && noteRaw.isNotBlank() && noteRaw != item -> "$item · $noteRaw"
+        item.isNotBlank() && item != merchant -> item
+        else -> noteRaw
+    }.take(120)
 
     private fun cleanCell(raw: String): String {
         val trimmed = raw.trim()
@@ -344,122 +505,6 @@ object BillParser {
         return Money.parsePositiveMinor(match.groupValues[1]) ?: 0L
     }
 
-    private data class ResolvedAmount(
-        val signedMinor: Long?,
-        val displayText: String,
-        val inferredDirection: String = "",
-    )
-
-    private fun parseLooseSignedMinor(raw: String): Long? {
-        val text = raw.trim()
-        if (text.isBlank()) return null
-        val hasParenNeg = text.startsWith("(") && text.endsWith(")")
-        var cleaned = text
-            .removePrefix("(").removeSuffix(")")
-            .replace(Regex("""(?i)\b(?:RMB|CNY|USD|HKD|JPY|EUR|GBP|AUD|CAD)\b"""), "")
-            .replace("$", "").replace("€", "").replace("£", "")
-            .replace("+", "")
-            .trim()
-        val neg = hasParenNeg || cleaned.startsWith("-") || cleaned.startsWith("−") || cleaned.endsWith("-")
-        if (cleaned.endsWith("-")) cleaned = cleaned.dropLast(1)
-        val parsed = Money.parseToMinor(cleaned) ?: return null
-        return if (neg) -kotlin.math.abs(parsed) else parsed
-    }
-
-    private fun parseLoosePositiveMinor(raw: String): Long? =
-        parseLooseSignedMinor(raw)?.let { kotlin.math.abs(it) }?.takeIf { it > 0L }
-
-    private fun resolveRowAmount(
-        rawAmountCell: String,
-        rawDebitCell: String,
-        rawCreditCell: String,
-    ): ResolvedAmount {
-        val singleMinor = parseLooseSignedMinor(rawAmountCell)
-        if (singleMinor != null && singleMinor != 0L) {
-            return ResolvedAmount(singleMinor, rawAmountCell)
-        }
-        val debitMinor = parseLoosePositiveMinor(rawDebitCell)
-        val creditMinor = parseLoosePositiveMinor(rawCreditCell)
-        return when {
-            debitMinor != null && (creditMinor == null || creditMinor == 0L) ->
-                ResolvedAmount(-debitMinor, rawDebitCell, "支出")
-            creditMinor != null && (debitMinor == null || debitMinor == 0L) ->
-                ResolvedAmount(creditMinor, rawCreditCell, "收入")
-            else -> ResolvedAmount(singleMinor, rawAmountCell.ifBlank { rawDebitCell.ifBlank { rawCreditCell } })
-        }
-    }
-
-    private fun combineDateAndTime(primaryTime: String, dateOnly: String, clockOnly: String): String {
-        val p = primaryTime.trim()
-        val hasDateAndClock = (p.contains("-") || p.contains("/") || p.contains("年")) && p.contains(":")
-        if (hasDateAndClock) return p
-        if (dateOnly.isNotBlank() && clockOnly.isNotBlank() && !clockOnly.contains("-") && !clockOnly.contains("/")) {
-            return "$dateOnly $clockOnly"
-        }
-        return p.ifBlank { dateOnly }
-    }
-
-    private fun rowOf(
-        index: Int,
-        row: List<String>,
-        direction: String,
-        amountRaw: String,
-        txId: String,
-        type: String,
-        amountMinor: Long?,
-        occurredAt: Long?,
-        timeKnown: Boolean,
-        merchant: String,
-        item: String,
-        noteRaw: String,
-        categoryId: String?,
-        suggested: String,
-        accountName: String,
-        externalKey: String?,
-        message: String,
-        rawStatus: String = "",
-        duplicateInFile: Boolean = false,
-        rawType: String = "",
-        rawMerchantOrderId: String = "",
-        feeMinor: Long = 0L,
-        rawCategory: String = "",
-        rawSubCategory: String = "",
-        counterAccountName: String = "",
-    ): ParsedBillRow {
-        val cleanNote = when {
-            item.isNotBlank() && item != merchant && noteRaw.isNotBlank() && noteRaw != item -> "$item · $noteRaw"
-            item.isNotBlank() && item != merchant -> item
-            else -> noteRaw
-        }.take(120)
-        return ParsedBillRow(
-            rowIndex = index,
-            rawLine = row.joinToString(","),
-            rawCells = row.joinToString("\u001F"),
-            rawDirection = direction,
-            rawAmount = amountRaw,
-            rawTransactionId = txId,
-            rawStatus = rawStatus,
-            type = type,
-            amountMinor = amountMinor,
-            occurredAt = occurredAt,
-            timeKnown = timeKnown,
-            merchant = merchant.take(80),
-            note = cleanNote,
-            categoryId = categoryId,
-            suggestedCategoryName = suggested,
-            accountName = accountName,
-            externalKey = externalKey,
-            message = message,
-            duplicateInFile = duplicateInFile,
-            rawType = rawType,
-            rawMerchantOrderId = rawMerchantOrderId,
-            feeMinor = feeMinor,
-            rawCategory = rawCategory,
-            rawSubCategory = rawSubCategory,
-            counterAccountName = counterAccountName,
-        )
-    }
-
     private fun findHeader(rows: List<List<String>>): Int? {
         var best = -1
         var bestScore = 0
@@ -497,116 +542,100 @@ object BillParser {
         note: String = "",
         ownerNickname: String? = null,
     ): String {
-        val typeText = "$typeRaw $status"
-        val contextText = "$typeRaw $merchant $item $note"
-        val explicitOut = direction.contains("支出") || direction.contains("付款") || direction.contains("转出") || direction.contains("借")
-        val explicitIn = direction.contains("收入") || direction.contains("收款") || direction.contains("转入") || direction.contains("贷")
-        val refundStatus = status.contains("退款成功") || status.contains("退款到账") || status.contains("已退款")
-        val refundIncoming = explicitIn || amountRaw.trim().startsWith("+") ||
-            (!explicitOut && amountMinor != null && amountMinor > 0)
-        // 「交易类型=退款」才是独立退款；原消费的状态即使写「已退款」也不能改掉原交易性质。
-        if (typeRaw.contains("退款") || (refundIncoming && (typeRaw.contains("退货") || typeRaw.contains("冲正") || typeRaw.contains("撤单")))) {
+        val explicitOut = hasAny(direction, "支出", "付款", "转出", "借")
+        val explicitIn = hasAny(direction, "收入", "收款", "转入", "贷")
+        classifyRefundOrLoan(typeRaw, status, amountRaw, amountMinor, explicitOut, explicitIn, "$typeRaw $merchant $item $note")
+            ?.let { return it }
+        classifyTransferFlow(typeRaw, merchant, item, ownerNickname, explicitOut, explicitIn, "$typeRaw $merchant $item $note")
+            ?.let { return it }
+        return classifyByDirectionOrSign(direction, typeRaw, amountRaw, amountMinor, explicitOut, explicitIn)
+    }
+
+    private fun classifyRefundOrLoan(
+        typeRaw: String,
+        status: String,
+        amountRaw: String,
+        amountMinor: Long?,
+        explicitOut: Boolean,
+        explicitIn: Boolean,
+        contextText: String,
+    ): String? {
+        if (isExplicitRefundRow(typeRaw, status, amountRaw, amountMinor, explicitOut, explicitIn)) {
             return EntryType.REFUND
         }
-        // 状态成功且方向为入账时按独立退款记录；处理中/失败仍保留原消费。
-        if (refundStatus && refundIncoming) return EntryType.REFUND
+        val typeText = "$typeRaw $status"
         if (typeText.contains("报销")) return EntryType.REIMBURSEMENT
-        if (typeText.contains("借出") || typeText.contains("借入") || typeText.contains("借款")) {
+        if (hasAny(typeText, "借出", "借入", "借款")) {
             return if (explicitIn) EntryType.LOAN_IN else EntryType.LOAN_OUT
         }
         if (typeRaw.contains("还款") || contextText.contains("信用卡还款") || contextText.contains("自动还款")) {
             return EntryType.LOAN_REPAY
         }
-        // 只把真正的自己账户划转当内部转账：提现、充值、零钱通、余额宝、银行卡内/理财申赎。
-        if (typeRaw.contains("提现") || typeRaw.contains("充值") ||
-            typeRaw.contains("零钱通") || typeRaw.contains("余额宝") ||
-            listOf("跨行转账", "本行转账", "卡内互转", "朝朝宝", "余利宝", "活期宝", "银证转账", "理财申购", "理财赎回", "基金申购", "基金赎回").any {
-                contextText.contains(it)
-            }
-        ) {
-            return EntryType.TRANSFER
-        }
-        // 转给自己微信昵称的转账视为内部划转。
-        if (typeRaw.contains("转账") && !ownerNickname.isNullOrBlank() && merchant == ownerNickname) {
-            return EntryType.TRANSFER
-        }
-        // 单独一个「转账」可能转给他人：有明确收支方向时按收支计入，方向不明才当内部划转。
+        return null
+    }
+
+    private fun isExplicitRefundRow(
+        typeRaw: String,
+        status: String,
+        amountRaw: String,
+        amountMinor: Long?,
+        explicitOut: Boolean,
+        explicitIn: Boolean,
+    ): Boolean {
+        if (typeRaw.contains("退款")) return true
+        val refundIncoming = explicitIn || amountRaw.trim().startsWith("+") ||
+            (!explicitOut && amountMinor != null && amountMinor > 0)
+        if (!refundIncoming) return false
+        return hasAny(typeRaw, "退货", "冲正", "撤单") || hasAny(status, "退款成功", "退款到账", "已退款")
+    }
+
+    private fun classifyTransferFlow(
+        typeRaw: String,
+        merchant: String,
+        item: String,
+        ownerNickname: String?,
+        explicitOut: Boolean,
+        explicitIn: Boolean,
+        contextText: String,
+    ): String? {
+        val explicitSelfAccount = hasAny(typeRaw, "提现", "充值", "零钱通", "余额宝") ||
+            internalTransferHints.any { contextText.contains(it) }
+        if (explicitSelfAccount) return EntryType.TRANSFER
         if (typeRaw.contains("转账")) {
             return when {
+                !ownerNickname.isNullOrBlank() && merchant == ownerNickname -> EntryType.TRANSFER
                 explicitOut -> EntryType.EXPENSE
                 explicitIn -> EntryType.INCOME
                 else -> EntryType.TRANSFER
             }
         }
-        if (!explicitOut && !explicitIn) {
-            val transferPhrase = "$merchant $item"
-            if (transferPhrase.contains("钱包转到") || transferPhrase.contains("转到零钱") ||
-                transferPhrase.contains("转入零钱") || transferPhrase.contains("转出到") ||
-                transferPhrase.contains("余额转入")
-            ) {
-                return EntryType.TRANSFER
-            }
+        if (!explicitOut && !explicitIn && transferPhraseHints.any { "$merchant $item".contains(it) }) {
+            return EntryType.TRANSFER
         }
+        return null
+    }
+
+    private fun classifyByDirectionOrSign(
+        direction: String,
+        typeRaw: String,
+        amountRaw: String,
+        amountMinor: Long?,
+        explicitOut: Boolean,
+        explicitIn: Boolean,
+    ): String {
+        val trimmed = amountRaw.trim()
+        val negativeSign = trimmed.startsWith("-") || trimmed.startsWith("−") || trimmed.startsWith("(")
         return when {
             explicitOut -> EntryType.EXPENSE
             explicitIn -> EntryType.INCOME
             direction.contains("不计") -> EntryType.TRANSFER
-            amountRaw.trim().startsWith("-") || amountRaw.trim().startsWith("−") || amountRaw.trim().startsWith("(") -> EntryType.EXPENSE
-            amountRaw.trim().startsWith("+") -> EntryType.INCOME
+            negativeSign -> EntryType.EXPENSE
+            trimmed.startsWith("+") -> EntryType.INCOME
             amountMinor != null && amountMinor < 0 -> EntryType.EXPENSE
-            amountMinor != null && amountMinor > 0 && (typeRaw.contains("红包") || typeRaw.contains("收入")) -> EntryType.INCOME
+            amountMinor != null && amountMinor > 0 && hasAny(typeRaw, "红包", "收入") -> EntryType.INCOME
             else -> "unknown"
         }
     }
 
-    private fun parseTime(raw: String, zone: ZoneId): Pair<Long, Boolean>? {
-        val text = raw.trim()
-        if (text.isBlank()) return null
-        if (text.matches(Regex("""\d{5}(\.\d+)?"""))) {
-            val value = text.toDoubleOrNull() ?: return null
-            if (value in 20_000.0..80_000.0) {
-                val whole = value.toLong()
-                val fraction = value - whole
-                val date = LocalDate.of(1899, 12, 30).plusDays(whole)
-                val seconds = (fraction * 86_400).toLong()
-                val time = LocalTime.of((seconds / 3600).toInt(), ((seconds % 3600) / 60).toInt(), (seconds % 60).toInt())
-                return date.atTime(time).atZone(zone).toInstant().toEpochMilli() to true
-            }
-        }
-        if (text.matches(Regex("""\d{8}"""))) {
-            val year = text.substring(0, 4).toIntOrNull() ?: return null
-            val month = text.substring(4, 6).toIntOrNull() ?: return null
-            val day = text.substring(6, 8).toIntOrNull() ?: return null
-            return runCatching {
-                LocalDate.of(year, month, day).atTime(12, 0).atZone(zone).toInstant().toEpochMilli() to false
-            }.getOrNull()
-        }
-        val normalized = text
-            .replace("年", "-")
-            .replace("月", "-")
-            .replace("日", " ")
-            .replace("/", "-")
-            .replace(".", "-")
-            .replace("T", " ")
-            .trim()
-        val hasTime = normalized.contains(":")
-        val patterns = if (hasTime) {
-            listOf("uuuu-M-d H:m:s", "uuuu-M-d H:m", "uuuu-M-d HH:mm:ss", "uuuu-M-d HH:mm")
-        } else {
-            listOf("uuuu-M-d", "uuuu-M-d HH:mm")
-        }
-        patterns.forEach { pattern ->
-            runCatching {
-                val formatter = DateTimeFormatter.ofPattern(pattern)
-                    .withResolverStyle(java.time.format.ResolverStyle.STRICT)
-                val time = if (hasTime) {
-                    LocalDateTime.parse(normalized, formatter)
-                } else {
-                    LocalDate.parse(normalized, formatter).atTime(12, 0)
-                }
-                return time.atZone(zone).toInstant().toEpochMilli() to hasTime
-            }
-        }
-        return null
-    }
+    private fun hasAny(text: String, vararg terms: String): Boolean = terms.any { text.contains(it) }
 }

@@ -25,7 +25,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Detekt Static Analysis
+      - name: Verify Zero Detekt Baselines
+        run: |
+          if find . -name "*detekt-baseline*" | grep -q .; then
+            echo "Detekt baseline files are forbidden"
+            exit 1
+          fi
+
+      - name: Detekt Static Analysis & Ktlint
         run: ./gradlew detekt --no-daemon
 
       - name: Core Unit Tests
@@ -34,14 +41,27 @@ jobs:
       - name: Feature Unit Tests
         run: ./gradlew :feature:home:testDebugUnitTest :feature:entry:testDebugUnitTest :feature:bills:testDebugUnitTest :feature:stats:testDebugUnitTest :feature:assets:testDebugUnitTest :feature:import:testDebugUnitTest :feature:manage:testDebugUnitTest --no-daemon
 
-      - name: Fast Unit Tests
+      - name: Fast App Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Screenshot Tests
         run: ./gradlew :app:testDebugUnitTest -PonlyScreenshots=true --no-daemon
 
       - name: Android Lint, Tests Compile & APKs
-        run: ./gradlew :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin :benchmark:assembleBenchmarkRelease --no-daemon
+        run: ./gradlew lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin :benchmark:assembleBenchmarkRelease --no-daemon
 
-      - name: Release Build Check
-        run: ./gradlew :app:assembleRelease --no-daemon
+      - name: Release Build & Privacy Verification
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon
+          MANIFEST="app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+          if grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            echo "Unexpected INTERNET permission in release manifest!"
+            exit 1
+          fi
+          grep -q 'android:allowBackup="false"' "$MANIFEST"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          unzip -l "$APK" | grep -q "assets/dexopt/baseline.prof"
+          if unzip -l "$APK" | grep -q "version-control-info.textproto"; then
+            echo "Unexpected version-control-info.textproto in release APK!"
+            exit 1
+          fi

@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
@@ -129,6 +128,13 @@ class MochiScreenshotTest {
     fun captureHomeStatsAssetsAndEntry() {
         seedDemoData()
         waitForSplash()
+        captureHomeStatsAndAssets()
+        captureMeSettingsAndBills()
+        captureImportAndEntryFlow()
+        captureRecurringAndDarkTheme()
+    }
+
+    private fun captureHomeStatsAndAssets() {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
@@ -174,6 +180,9 @@ class MochiScreenshotTest {
         }
         Thread.sleep(200)
         draw("02_assets.png")
+    }
+
+    private fun captureMeSettingsAndBills() {
         rule.onNodeWithTag("tab_me").performClick()
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("财务工具").fetchSemanticsNodes().isNotEmpty()
@@ -237,6 +246,9 @@ class MochiScreenshotTest {
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun captureImportAndEntryFlow() {
         rule.onAllNodesWithContentDescription("更多")[0].assertExists()
         rule.onAllNodesWithContentDescription("更多")[0].performClick()
         rule.onAllNodesWithText("导入账单")[0].performClick()
@@ -294,6 +306,9 @@ class MochiScreenshotTest {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun captureRecurringAndDarkTheme() {
         rule.onNodeWithTag("tab_me").performClick()
         rule.onNodeWithTag("management_modules").performScrollToNode(hasText("固定开销"))
         rule.waitUntil(10_000) {

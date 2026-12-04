@@ -19,6 +19,7 @@ object EntryType {
     val all = setOf(EXPENSE, INCOME, TRANSFER, REFUND, REIMBURSEMENT, LOAN_OUT, LOAN_IN, LOAN_REPAY)
     val normal = setOf(EXPENSE, INCOME)
     val special = setOf(TRANSFER, REFUND, REIMBURSEMENT, LOAN_OUT, LOAN_IN, LOAN_REPAY)
+
     /** 必须显式匹配真实账户后才能写资金流水；导入时先保留为候选。 */
     val accountRequired = setOf(TRANSFER, LOAN_OUT, LOAN_IN, LOAN_REPAY)
     val excludedFromCashflow = setOf(TRANSFER, REIMBURSEMENT, LOAN_OUT, LOAN_IN, LOAN_REPAY)
@@ -75,6 +76,7 @@ object ImportStatus {
     const val PENDING = "pending"
     const val FAILED = "failed"
     const val DUPLICATE = "duplicate"
+
     /** 特殊交易已保留，但还没有用户明确匹配真实账户。 */
     const val CANDIDATE = "candidate"
     const val UNDONE = "undone"
@@ -521,4 +523,3 @@ data class InstallmentItemEntity(
     val entryId: String? = null,
     val createdAt: Long,
 )
-

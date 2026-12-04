@@ -11,8 +11,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class SavingsGrade {
@@ -190,74 +188,7 @@ object FinancialAnalytics {
         rangeType: StatsRangeType,
         previousBuckets: List<TrendBucket> = emptyList(),
         today: LocalDate = LocalDate.now(),
-    ): FinancialHealthMetrics {
-        val income = data.income.currentMinor
-        val expense = data.expense.currentMinor
-        val savingsRatePercent = if (income > 0L) {
-            (income - expense).toDouble() / income.toDouble() * 100.0
-        } else {
-            null
-        }
-        val savingsGrade = when {
-            savingsRatePercent == null -> SavingsGrade.NO_INCOME
-            savingsRatePercent < 0.0 -> SavingsGrade.DEFICIT
-            savingsRatePercent < 15.0 -> SavingsGrade.TIGHT
-            savingsRatePercent < 30.0 -> SavingsGrade.HEALTHY
-            else -> SavingsGrade.STRONG
-        }
-
-        val window = data.window
-        val totalPeriodDays = when (rangeType) {
-            StatsRangeType.THIS_MONTH -> YearMonth.from(window.start).lengthOfMonth()
-            StatsRangeType.THIS_WEEK -> 7
-            StatsRangeType.THIS_YEAR -> window.start.lengthOfYear()
-            else -> window.dayCount.coerceAtLeast(1)
-        }
-        val periodEnd = when (rangeType) {
-            StatsRangeType.THIS_MONTH -> YearMonth.from(window.start).atEndOfMonth()
-            StatsRangeType.THIS_WEEK -> window.start.plusDays(6)
-            StatsRangeType.THIS_YEAR -> LocalDate.of(window.start.year, 12, 31)
-            else -> window.endInclusive
-        }
-        val containsToday = !today.isBefore(window.start) && !today.isAfter(periodEnd)
-        val elapsedDays = window.dayCount.coerceIn(1, totalPeriodDays.coerceAtLeast(1))
-        val remainingDays = if (containsToday) (totalPeriodDays - elapsedDays).coerceAtLeast(0) else 0
-        val isOngoing = containsToday && remainingDays > 0
-
-        val projectedExpenseMinor = if (isOngoing && expense > 0L) {
-            (expense.toDouble() / elapsedDays.toDouble() * totalPeriodDays.toDouble()).roundToLong()
-        } else {
-            null
-        }
-        val projectedNetMinor = if (projectedExpenseMinor != null && income > 0L) {
-            income - projectedExpenseMinor
-        } else {
-            null
-        }
-        val dailyBudgetQuotaMinor = if (isOngoing && remainingDays > 0 && data.budget != null && !data.budget.over) {
-            data.budget.remainingMinor / remainingDays
-        } else {
-            null
-        }
-        val mtdPreviousExpenseMinor = if (isOngoing && previousBuckets.isNotEmpty() && data.buckets.isNotEmpty()) {
-            previousBuckets.take(data.buckets.size).sumOf { it.expenseMinor }
-        } else {
-            null
-        }
-
-        return FinancialHealthMetrics(
-            savingsRatePercent = savingsRatePercent,
-            savingsGrade = savingsGrade,
-            elapsedDays = elapsedDays,
-            totalPeriodDays = totalPeriodDays,
-            remainingDays = remainingDays,
-            isOngoingPeriod = isOngoing,
-            projectedExpenseMinor = projectedExpenseMinor,
-            projectedNetMinor = projectedNetMinor,
-            dailyBudgetQuotaMinor = dailyBudgetQuotaMinor,
-            mtdPreviousExpenseMinor = mtdPreviousExpenseMinor,
-        )
-    }
+    ): FinancialHealthMetrics = FinancialHealthAnalyzer.computeHealth(data, rangeType, previousBuckets, today)
 
     fun buildPacingSeries(
         currentBuckets: List<TrendBucket>,
@@ -469,72 +400,15 @@ object FinancialAnalytics {
         channel: ChannelAttribution,
         baseInsights: List<Insight>,
         expenseCount: Int = Int.MAX_VALUE,
-    ): List<Insight> {
-        if (expenseCount in 1..4) {
-            return listOf(
-                Insight(
-                    title = "样本有限（本期仅 $expenseCount 笔支出）",
-                    body = "记录满 5 笔支出后，占比与趋势结论更有参考价值。",
-                ),
-            )
-        }
-        val result = mutableListOf<Insight>()
-
-        val topDriver = variances.filter { it.previousMinor > 0L && it.deltaMinor > 0L }
-            .maxByOrNull { it.deltaMinor }
-        if (topDriver != null && topDriver.deltaPercent != null && topDriver.deltaPercent >= 15.0) {
-            val pct = "%.0f".format(topDriver.deltaPercent)
-            result += Insight(
-                title = "${topDriver.slice.name}较上期 +${Money.formatMinor(topDriver.deltaMinor)}",
-                body = "增幅 +$pct%，为本期增量最大分类。",
-            )
-        }
-
-        if (structure.totalMinor > 0L && structure.fixedShare >= 0.45f) {
-            val fixedPct = (structure.fixedShare * 100f).toInt()
-            result += Insight(
-                title = "固定支出占 $fixedPct%（${Money.formatMinor(structure.fixedMinor)}）",
-                body = "其余弹性消费 ${Money.formatMinor(structure.discretionaryMinor)}。",
-            )
-        } else if (health.savingsGrade == SavingsGrade.DEFICIT && health.savingsRatePercent != null) {
-            result += Insight(
-                title = "本期净赤字 ${"%.0f".format(abs(health.savingsRatePercent))}%",
-                body = "支出高于同期收入。",
-            )
-        } else if (health.savingsGrade == SavingsGrade.STRONG && health.savingsRatePercent != null) {
-            val ratePct = "%.0f".format(health.savingsRatePercent)
-            result += Insight(
-                title = "本期储蓄率 $ratePct%",
-                body = "高于 30% 稳健线。",
-            )
-        }
-
-        val weekendDelta = weekdayWeekend.weekendDeltaPercent
-        if (weekendDelta != null && weekendDelta >= 25.0 && weekdayWeekend.weekendAvgMinor > 0L) {
-            result += Insight(
-                title = "周末日均 ${Money.formatMinor(weekdayWeekend.weekendAvgMinor)}",
-                body = "较工作日日均高出 ${"%.0f".format(weekendDelta)}%。",
-            )
-        } else if (channel.totalMinor > 0L && channel.creditShare >= 0.5f) {
-            val creditPct = (channel.creditShare * 100f).toInt()
-            result += Insight(
-                title = "信用账户付款占 $creditPct%",
-                body = "共 ${Money.formatMinor(channel.creditMinor)} 计入负债账户。",
-            )
-        }
-
-        baseInsights
-            .filterNot { item ->
-                item.title.contains("样本较少") ||
-                    item.title.contains("本期只有") ||
-                    item.title.contains("日均支出") ||
-                    result.any { existing -> existing.title.take(4) == item.title.take(4) }
-            }
-            .forEach { item ->
-                if (result.size < 3) result += item
-            }
-        return result.take(3)
-    }
+    ): List<Insight> = FinancialHealthAnalyzer.buildFinancialInsights(
+        health = health,
+        structure = structure,
+        variances = variances,
+        weekdayWeekend = weekdayWeekend,
+        channel = channel,
+        baseInsights = baseInsights,
+        expenseCount = expenseCount,
+    )
 
     fun computeTicketDistribution(
         entries: List<EntryEntity>,
@@ -628,7 +502,7 @@ object FinancialAnalytics {
             val rate = if (income > 0L) net.toDouble() / income.toDouble() * 100.0 else null
             QuarterlyRow(
                 quarter = q,
-                label = "Q$q（${startMonth}–${endMonth}月）",
+                label = "Q$q（$startMonth–${endMonth}月）",
                 incomeMinor = income,
                 expenseMinor = expense,
                 netMinor = net,
@@ -716,65 +590,7 @@ object FinancialAnalytics {
     fun computeIncomeComposition(
         entries: List<EntryEntity>,
         categories: List<CategoryEntity>,
-    ): IncomeComposition {
-        val byId = categories.associateBy { it.id }
-        var earned = 0L
-        var allowance = 0L
-        var aaAndGift = 0L
-        var other = 0L
-        entries.filter { it.type == EntryType.INCOME && it.amountMinor > 0L }.forEach { entry ->
-            val catId = entry.categoryId
-            val cat = catId?.let(byId::get)
-            val parentId = cat?.parentId ?: catId
-            when {
-                parentId == "cat-salary" ||
-                    parentId == "cat-side-income" ||
-                    catId == "cat-other-income-prize" -> earned += entry.amountMinor
-                catId == "cat-other-income-allowance" ||
-                    catId == "cat-other-income-subsidy" ||
-                    catId == "cat-other-income-family-support" ||
-                    catId == "cat-other-income-scholarship" -> allowance += entry.amountMinor
-                catId == "cat-other-income-aa" ||
-                    catId == "cat-other-income-gift" -> aaAndGift += entry.amountMinor
-                else -> other += entry.amountMinor
-            }
-        }
-        val total = earned + allowance + aaAndGift + other
-        val passiveRatio = if (total <= 0L) 0f else (allowance + aaAndGift).toFloat() / total.toFloat()
-        return IncomeComposition(
-            earnedMinor = earned,
-            allowanceMinor = allowance,
-            aaAndGiftMinor = aaAndGift,
-            otherMinor = other,
-            totalMinor = total,
-            dominantPassiveSupport = passiveRatio >= 0.6f,
-        )
-    }
-
-    private val aaExcludedFixedParents = setOf("cat-sub", "cat-edu", "cat-finance-cost")
-    private val aaExcludedFixedCats = setOf(
-        "cat-home-rent", "cat-home-utility", "cat-home-telecom", "cat-home-laundry",
-        "cat-home-property", "cat-home-gas",
-    )
-    private val aaSocialParents = setOf("cat-food", "cat-transport", "cat-fun", "cat-social", "cat-shop")
-    private val giftSocialParents = setOf("cat-food", "cat-fun", "cat-transport", "cat-social")
-    private val retailNoiseKeywords = listOf(
-        "超市", "便利店", "百货", "打车", "出行", "专车", "顺风车",
-        "古茗", "茶百道", "蜜雪", "瑞幸", "星巴克", "喜茶", "霸王茶姬", "库迪", "奈雪",
-    )
-
-    private fun rootCategoryIdOf(catId: String?): String? {
-        if (catId == null) return null
-        val parts = catId.split("-")
-        return if (parts.size >= 2 && parts[0] == "cat") {
-            when {
-                parts.size >= 3 && parts[1] == "other" -> "cat-other-${parts[2]}"
-                parts.size >= 3 && parts[1] == "finance" && parts[2] == "cost" -> "cat-finance-cost"
-                parts.size >= 3 && parts[1] == "side" && parts[2] == "income" -> "cat-side-income"
-                else -> "cat-${parts[1]}"
-            }
-        } else catId
-    }
+    ): IncomeComposition = FinancialPatternDetector.computeIncomeComposition(entries, categories)
 
     /**
      * 探测疑似 AA 拼单 / 垫付回款：按「紧邻时间 + 常见均摊比例 + 群收款/多人均摊」
@@ -784,157 +600,7 @@ object FinancialAnalytics {
         entries: List<EntryEntity>,
         credit: Map<String, Long>,
         @Suppress("UNUSED_PARAMETER") zone: ZoneId = ZoneId.systemDefault(),
-    ): AaOffsetSummary {
-        val expenses = entries
-            .asSequence()
-            .filter { it.type == EntryType.EXPENSE }
-            .map { it to (it.amountMinor - (credit[it.id] ?: 0L)).coerceAtLeast(0L) }
-            .filter { it.second > 0L }
-            .sortedBy { it.first.occurredAt }
-            .toList()
-        val totalExpenseMinor = expenses.sumOf { it.second }
-        if (expenses.isEmpty()) return AaOffsetSummary(0, 0L, 0L)
-
-        val candidateIncomes = entries.filter {
-            it.type == EntryType.INCOME &&
-                it.amountMinor > 0L &&
-                it.categoryId != "cat-salary" &&
-                it.categoryId != "cat-salary-base" &&
-                it.categoryId != "cat-salary-part" &&
-                it.categoryId != "cat-salary-bonus" &&
-                it.categoryId != "cat-salary-overtime" &&
-                it.categoryId != "cat-salary-commission" &&
-                it.categoryId != "cat-salary-internship" &&
-                it.categoryId != "cat-other-income-allowance" &&
-                it.categoryId != "cat-other-income-family-support" &&
-                it.categoryId != "cat-other-income-subsidy" &&
-                it.categoryId != "cat-other-income-scholarship" &&
-                it.categoryId != "cat-other-income-interest" &&
-                it.categoryId != "cat-other-income-invest" &&
-                rootCategoryIdOf(it.categoryId) != "cat-side-income"
-        }.sortedBy { it.occurredAt }
-        val strongFractions = listOf(0.5, 1.0 / 3.0, 0.25, 0.2, 2.0 / 3.0, 0.75, 0.4, 0.6, 0.8)
-        val giftFractions = listOf(0.5, 1.0 / 3.0, 0.25, 2.0 / 3.0, 0.75)
-        val groupSplitTargets = buildList {
-            for (n in 2..6) {
-                for (k in 1 until n) {
-                    add(k.toDouble() / n.toDouble())
-                }
-            }
-        }
-        val windowBeforeMs = 15L * 60_000L
-        val window24hMs = 24L * 3_600_000L
-        val window12hMs = 12L * 3_600_000L
-        val window6hMs = 6L * 3_600_000L
-
-        data class PairMatch(
-            val expense: EntryEntity,
-            val net: Long,
-            val incomes: List<EntryEntity>,
-            val score: Int,
-            val distanceMs: Long,
-        )
-
-        val pairs = mutableListOf<PairMatch>()
-        var windowStart = 0
-        var windowEnd = 0
-        val incomeCount = candidateIncomes.size
-        for ((expense, net) in expenses) {
-            if (net < 1_000L) continue
-            val rootCat = rootCategoryIdOf(expense.categoryId)
-            val isExcludedPersonalFixed = expense.categoryId in aaExcludedFixedCats || rootCat in aaExcludedFixedParents
-            val maxTime = expense.occurredAt + window24hMs
-            val minTime = expense.occurredAt - windowBeforeMs
-            while (windowEnd < incomeCount && candidateIncomes[windowEnd].occurredAt <= maxTime) windowEnd++
-            while (windowStart < windowEnd && candidateIncomes[windowStart].occurredAt < minTime) windowStart++
-            val eligibleIn24h = if (windowStart >= windowEnd) {
-                emptyList()
-            } else {
-                (windowStart until windowEnd).asSequence()
-                    .map { candidateIncomes[it] }
-                    .filter { it.amountMinor < net }
-                    .toList()
-            }
-            if (eligibleIn24h.isEmpty()) continue
-
-            // 1. 多笔近邻同额（或近额）AA 转账聚合成群组拼单
-            val aaIn24h = eligibleIn24h.filter { it.categoryId == "cat-other-income-aa" }
-            if (aaIn24h.size >= 2 && !isExcludedPersonalFixed && net >= 2_000L) {
-                val bySimilarAmount = aaIn24h.groupBy { inc -> (inc.amountMinor + 50L) / 100L }
-                for ((_, group) in bySimilarAmount) {
-                    if (group.size < 2) continue
-                    val sumAmt = group.sumOf { it.amountMinor }
-                    if (sumAmt <= (net * 85L) / 100L) {
-                        val groupRatio = sumAmt.toDouble() / net.toDouble()
-                        if (groupSplitTargets.any { abs(groupRatio - it) <= 0.02 }) {
-                            val avgDist = group.map { abs(it.occurredAt - expense.occurredAt) }.average().toLong()
-                            pairs += PairMatch(expense, net, group, score = 100, distanceMs = avgDist)
-                        }
-                    }
-                }
-            }
-
-            // 2. 单笔匹配打分
-            for (inc in eligibleIn24h) {
-                val delta = inc.occurredAt - expense.occurredAt
-                val absDist = abs(delta)
-                val ratio = inc.amountMinor.toDouble() / net.toDouble()
-                val exactTolerance = if (isExcludedPersonalFixed || net < 2_000L) 0.01 else 0.015
-                val bestStrongError = strongFractions.minOf { abs(ratio - it) }
-
-                val score = when {
-                    inc.categoryId == "cat-other-income-aa" && bestStrongError <= exactTolerance &&
-                        (net >= 2_000L || bestStrongError <= 0.012) -> {
-                        95 - (bestStrongError * 500).toInt().coerceAtMost(10)
-                    }
-                    inc.categoryId == "cat-other-income-aa" && !isExcludedPersonalFixed &&
-                        net >= 2_000L && absDist <= window6hMs && delta >= -windowBeforeMs &&
-                        rootCat in aaSocialParents && ratio in 0.18..0.85 -> {
-                        65
-                    }
-                    inc.categoryId == "cat-other-income-gift" && !isExcludedPersonalFixed &&
-                        net >= 2_000L && inc.amountMinor >= 500L && absDist <= window12hMs &&
-                        rootCat in giftSocialParents && expense.categoryId != "cat-fun-game" &&
-                        giftFractions.any { abs(ratio - it) <= 0.01 } -> {
-                        78
-                    }
-                    else -> 0
-                }
-                if (score > 0) {
-                    pairs += PairMatch(expense, net, listOf(inc), score = score, distanceMs = absDist)
-                }
-            }
-        }
-
-        val sortedPairs = pairs.sortedWith(
-            compareByDescending<PairMatch> { it.score }
-                .thenByDescending { it.incomes.size }
-                .thenBy { it.distanceMs },
-        )
-        val usedIncomeIds = HashSet<String>()
-        val usedOffsetByExpense = HashMap<String, Long>()
-        val matchedExpenseIds = HashSet<String>()
-
-        for (pair in sortedPairs) {
-            if (pair.incomes.any { it.id in usedIncomeIds }) continue
-            val already = usedOffsetByExpense[pair.expense.id] ?: 0L
-            val maxOffset = (pair.net * 85L) / 100L
-            val addSum = pair.incomes.sumOf { it.amountMinor }
-            if (already + addSum <= maxOffset) {
-                usedOffsetByExpense[pair.expense.id] = already + addSum
-                pair.incomes.forEach { usedIncomeIds += it.id }
-                matchedExpenseIds += pair.expense.id
-            }
-        }
-        val offsetMinor = usedOffsetByExpense.values.sum()
-        return AaOffsetSummary(
-            matchedExpenseCount = matchedExpenseIds.size,
-            estimatedOffsetMinor = offsetMinor,
-            estimatedRealExpenseMinor = (totalExpenseMinor - offsetMinor).coerceAtLeast(0L),
-            matchedExpenseIds = matchedExpenseIds,
-            matchedIncomeIds = usedIncomeIds,
-        )
-    }
+    ): AaOffsetSummary = FinancialPatternDetector.detectPotentialAaOffsets(entries, credit)
 
     /**
      * 从导入/手动流水中自动发现真正的跨月周期订阅与固定账单（如房租、话费、水电、会员、云服务、定额公用服务）。
@@ -944,67 +610,5 @@ object FinancialAnalytics {
         entries: List<EntryEntity>,
         categories: List<CategoryEntity>,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): List<RecurringPattern> {
-        val catById = categories.associateBy { it.id }
-        val fixedSubParentIds = setOf("cat-home", "cat-sub", "cat-car", "cat-finance-cost")
-        val grouped = entries
-            .filter {
-                it.type == EntryType.EXPENSE &&
-                    it.amountMinor > 0L &&
-                    it.merchant.isNotBlank() &&
-                    it.merchant != "未填写商户" &&
-                    it.merchant != "转账"
-            }
-            .groupBy { it.merchant.trim() }
-
-        return grouped.mapNotNull { (merchant, list) ->
-            val months = list.map { Instant.ofEpochMilli(it.occurredAt).atZone(zone).let { z -> YearMonth.from(z) } }.toSet()
-            if (months.size < 2 || list.size < 2) return@mapNotNull null
-
-            val topCatId = list.mapNotNull { it.categoryId }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-            val topCat = topCatId?.let { catById[it] }
-            val hasFixedCategory = list.any { entry ->
-                val c = entry.categoryId?.let(catById::get)
-                isFixedExpenseCategory(c, entry.source) ||
-                    c?.parentId in fixedSubParentIds ||
-                    c?.id in fixedSubParentIds
-            }
-            val isAggregator = com.mochi.ledger.data.bill.BillCategoryClassifier.isAggregatorMerchant(merchant)
-            val isRetailNoise = retailNoiseKeywords.any { merchant.contains(it, ignoreCase = true) }
-            if ((isAggregator || isRetailNoise) && !hasFixedCategory) return@mapNotNull null
-
-            val amounts = list.map { it.amountMinor.toDouble() }.sorted()
-            val total = list.sumOf { it.amountMinor }
-            val mean = total.toDouble() / list.size.toDouble()
-            if (mean <= 0.0) return@mapNotNull null
-            val variance = amounts.sumOf { (it - mean) * (it - mean) } / amounts.size.toDouble()
-            val cv = kotlin.math.sqrt(variance) / mean
-            val median = amounts[amounts.size / 2]
-            val nearMedianRatio = amounts.count { kotlin.math.abs(it - median) <= median * 0.15 }.toDouble() / amounts.size.toDouble()
-            val txPerMonth = list.size.toDouble() / months.size.toDouble()
-
-            val qualifiesFixedBill = txPerMonth <= 2.2 &&
-                (cv <= 0.25 || nearMedianRatio >= 0.70 || (hasFixedCategory && cv <= 0.45))
-            val qualifiesStableUtility = months.size >= 3 && list.size >= 3 &&
-                (cv <= 0.30 || nearMedianRatio >= 0.75)
-
-            if (!qualifiesFixedBill && !qualifiesStableUtility) return@mapNotNull null
-            val fixedAmount = cv <= 0.15 || nearMedianRatio >= 0.80
-
-            RecurringPattern(
-                merchant = merchant,
-                count = list.size,
-                monthCount = months.size,
-                totalMinor = total,
-                avgTicketMinor = total / list.size,
-                estimatedMonthlyMinor = total / months.size,
-                categoryName = topCat?.name,
-                isFixedAmount = fixedAmount,
-            )
-        }.sortedWith(
-            compareByDescending<RecurringPattern> { it.isFixedAmount }
-                .thenByDescending { it.monthCount }
-                .thenByDescending { it.totalMinor },
-        ).take(6)
-    }
+    ): List<RecurringPattern> = FinancialPatternDetector.detectRecurringPatterns(entries, categories, zone)
 }

@@ -24,6 +24,8 @@ object CategoryLanguageMatcher {
         }
     }
 
+    private class FieldMatch(val category: CategoryEntity?)
+
     /**
      * Earlier fields carry stronger evidence (for example a marketplace's item before its merchant).
      * Equally specific phrases for different categories stop this layer from picking an arbitrary winner.
@@ -32,17 +34,24 @@ object CategoryLanguageMatcher {
         val candidates = categories.mapNotNull { category ->
             phrasesById[category.id]?.takeIf { !category.archived }?.let { category to it }
         }
-        for (field in fields) {
-            if (field.isBlank()) continue
-            val text = normalize(field)
-            val hits = candidates.mapNotNull { (category, phrases) ->
-                phrases.filter { it.occursIn(text) }.maxOfOrNull { it.normalized.length }
-                    ?.let { category to it }
-            }
-            val longest = hits.maxOfOrNull { it.second } ?: continue
-            return hits.singleOrNull { it.second == longest }?.first
+        return fields.asSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { matchField(it, candidates) }
+            .firstOrNull()
+            ?.category
+    }
+
+    private fun matchField(
+        field: String,
+        candidates: List<Pair<CategoryEntity, List<Phrase>>>,
+    ): FieldMatch? {
+        val text = normalize(field)
+        val hits = candidates.mapNotNull { (category, phrases) ->
+            phrases.filter { it.occursIn(text) }.maxOfOrNull { it.normalized.length }
+                ?.let { category to it }
         }
-        return null
+        val longest = hits.maxOfOrNull { it.second } ?: return null
+        return FieldMatch(hits.singleOrNull { it.second == longest }?.first)
     }
 
     private fun normalize(text: String): String =

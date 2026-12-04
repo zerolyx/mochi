@@ -104,33 +104,56 @@ object EntryMemoryMatcher {
         val typedHistory = history.filter { it.type == entryType }
 
         if (trimmed.isBlank()) {
-            val seen = mutableSetOf<CandidateKey>()
-            val recentCandidates = buildList {
-                for (entry in typedHistory.sortedByDescending { it.occurredAt }) {
-                    val category = entry.categoryId?.let { categoryById[it] }
-                    val account = entry.primaryAccountId?.let { activeAccountById[it] }
-                    val title = candidateTitle(entry, category)
-                    val key = CandidateKey(title, category?.id, account?.id, entry.amountMinor)
-                    if (!seen.add(key)) continue
-                    add(
-                        EntryMemoryCandidate(
-                            title = title,
-                            subtitle = listOfNotNull(category?.name, account?.name).joinToString(" · "),
-                            categoryId = category?.id,
-                            accountId = account?.id,
-                            merchant = entry.merchant,
-                            note = entry.note,
-                            amountMinor = entry.amountMinor,
-                            sourceEntryId = entry.id,
-                            score = 1,
-                        ),
-                    )
-                    if (size >= 5) break
-                }
-            }
-            return EntryMemoryResult(candidates = recentCandidates, autoMatch = null)
+            return EntryMemoryResult(
+                candidates = buildRecentCandidates(typedHistory, categoryById, activeAccountById),
+                autoMatch = null,
+            )
         }
+        return searchCandidates(
+            trimmed = trimmed,
+            typedHistory = typedHistory,
+            activeCategories = activeCategories,
+            categoryById = categoryById,
+            activeAccountById = activeAccountById,
+        )
+    }
 
+    private fun buildRecentCandidates(
+        typedHistory: List<EntryEntity>,
+        categoryById: Map<String, CategoryEntity>,
+        activeAccountById: Map<String, AccountEntity>,
+    ): List<EntryMemoryCandidate> = typedHistory
+        .sortedByDescending { it.occurredAt }
+        .asSequence()
+        .map { entry ->
+            val category = entry.categoryId?.let { categoryById[it] }
+            val account = entry.primaryAccountId?.let { activeAccountById[it] }
+            val title = candidateTitle(entry, category)
+            val key = CandidateKey(title, category?.id, account?.id, entry.amountMinor)
+            key to EntryMemoryCandidate(
+                title = title,
+                subtitle = listOfNotNull(category?.name, account?.name).joinToString(" · "),
+                categoryId = category?.id,
+                accountId = account?.id,
+                merchant = entry.merchant,
+                note = entry.note,
+                amountMinor = entry.amountMinor,
+                sourceEntryId = entry.id,
+                score = 1,
+            )
+        }
+        .distinctBy { it.first }
+        .map { it.second }
+        .take(5)
+        .toList()
+
+    private fun searchCandidates(
+        trimmed: String,
+        typedHistory: List<EntryEntity>,
+        activeCategories: List<CategoryEntity>,
+        categoryById: Map<String, CategoryEntity>,
+        activeAccountById: Map<String, AccountEntity>,
+    ): EntryMemoryResult {
         val canonicalAlias = aliasTargetFor(trimmed)
         val frequencyMap = typedHistory.groupingBy { entry ->
             val category = entry.categoryId?.let { categoryById[it] }
@@ -175,43 +198,28 @@ object EntryMemoryMatcher {
                 .thenByDescending { it.occurredAt },
         )
 
-        val seen = mutableSetOf<CandidateKey>()
-        val topCandidates = buildList {
-            for (item in scored) {
-                if (!seen.add(item.key)) continue
-                add(item.candidate)
-                if (size >= 5) break
+        val topCandidates = scored.asSequence().distinctBy { it.key }.map { it.candidate }.take(5).toList()
+        val topHistory = topCandidates.firstOrNull { it.score >= 45 && it.categoryId != null }
+        val autoMatch = if (topHistory != null && topHistory.categoryId != null) {
+            EntryMemoryAutoMatch(
+                categoryId = topHistory.categoryId,
+                accountId = topHistory.accountId,
+                suggestedAmountMinor = topHistory.amountMinor,
+                matchedLabel = topHistory.title,
+                fromHistory = true,
+            )
+        } else {
+            findFallbackCategory(trimmed, canonicalAlias, activeCategories)?.let { cat ->
+                EntryMemoryAutoMatch(
+                    categoryId = cat.id,
+                    accountId = null,
+                    suggestedAmountMinor = null,
+                    matchedLabel = cat.name,
+                    fromHistory = false,
+                )
             }
         }
-
-        val topHistory = topCandidates.firstOrNull { it.score >= 45 && it.categoryId != null }
-        if (topHistory != null && topHistory.categoryId != null) {
-            return EntryMemoryResult(
-                candidates = topCandidates,
-                autoMatch = EntryMemoryAutoMatch(
-                    categoryId = topHistory.categoryId,
-                    accountId = topHistory.accountId,
-                    suggestedAmountMinor = topHistory.amountMinor,
-                    matchedLabel = topHistory.title,
-                    fromHistory = true,
-                ),
-            )
-        }
-
-        val matchedCategory = findFallbackCategory(trimmed, canonicalAlias, activeCategories)
-        val fallbackAuto = matchedCategory?.let { cat ->
-            EntryMemoryAutoMatch(
-                categoryId = cat.id,
-                accountId = null,
-                suggestedAmountMinor = null,
-                matchedLabel = cat.name,
-                fromHistory = false,
-            )
-        }
-        return EntryMemoryResult(
-            candidates = topCandidates,
-            autoMatch = fallbackAuto,
-        )
+        return EntryMemoryResult(candidates = topCandidates, autoMatch = autoMatch)
     }
 
     private fun candidateTitle(entry: EntryEntity, category: CategoryEntity?): String =

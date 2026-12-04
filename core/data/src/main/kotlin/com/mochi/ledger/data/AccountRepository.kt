@@ -322,7 +322,7 @@ class AccountRepository(
             ),
         )
         installmentDao.insertItems(buildInstallmentItems(planId, totalMinor, feeMinor, periods, startDate, now))
-        core.logOperation("installment", "创建分期「${title.trim()}」${periods} 期", null)
+        core.logOperation("installment", "创建分期「${title.trim()}」$periods 期", null)
     }
 
     suspend fun installmentPlans(ledgerId: String): List<InstallmentPlanEntity> = installmentDao.plans(ledgerId)
@@ -462,7 +462,7 @@ class AccountRepository(
                 primaryAccountId = creditAccountId,
                 occurredAt = startDate,
                 merchant = title.trim(),
-                note = "分期购买 · 共 ${periods} 期",
+                note = "分期购买 · 共 $periods 期",
                 source = EntrySource.MANUAL,
             ),
             now,

@@ -95,46 +95,7 @@ object MochiBackup {
         context: Context? = null,
     ): BackupPayload {
         val sqlite = db.openHelper.writableDatabase
-        val root = JSONObject()
-        root.put("schema", SCHEMA)
-        root.put("app", "mochi")
-        root.put("exportedAt", now)
-        val tableObject = JSONObject()
-        var rows = 0
-        sqlite.beginTransaction()
-        try {
-            tables.forEach { table ->
-                val array = JSONArray()
-                sqlite.query("SELECT * FROM $table").use { cursor ->
-                    val columns = cursor.columnNames
-                    while (cursor.moveToNext()) {
-                        val row = JSONObject()
-                        columns.forEachIndexed { index, column ->
-                            when (cursor.getType(index)) {
-                                android.database.Cursor.FIELD_TYPE_NULL -> row.put(column, JSONObject.NULL)
-                                android.database.Cursor.FIELD_TYPE_INTEGER -> row.put(column, cursor.getLong(index))
-                                android.database.Cursor.FIELD_TYPE_FLOAT -> row.put(column, cursor.getDouble(index))
-                                android.database.Cursor.FIELD_TYPE_BLOB -> {
-                                    val bytes = cursor.getBlob(index)
-                                    row.put(
-                                        column,
-                                        JSONObject().put("__blob__", Base64.getEncoder().encodeToString(bytes)),
-                                    )
-                                }
-                                else -> row.put(column, cursor.getString(index))
-                            }
-                        }
-                        array.put(row)
-                        rows++
-                    }
-                }
-                tableObject.put(table, array)
-            }
-            sqlite.setTransactionSuccessful()
-        } finally {
-            sqlite.endTransaction()
-        }
-
+        val (tableObject, rows) = exportAllTables(sqlite)
         val tablesJson = tableObject.toString()
         require(tablesJson.toByteArray(StandardCharsets.UTF_8).size <= MAX_BACKUP_BYTES) {
             "数据超过 32 MiB，无法导出；请先归档旧数据"
@@ -149,30 +110,13 @@ object MochiBackup {
         }
 
         val encrypted = passphrase != null && passphrase.isNotEmpty()
-        root.put("encrypted", encrypted)
+        val root = JSONObject()
+            .put("schema", SCHEMA)
+            .put("app", "mochi")
+            .put("exportedAt", now)
+            .put("encrypted", encrypted)
         if (encrypted) {
-            val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
-            val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
-            val key = deriveKey(passphrase!!, salt, KDF_ITERATIONS)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(aadForSchema(SCHEMA).toByteArray(StandardCharsets.UTF_8))
-            val cipherText = cipher.doFinal(payloadJson.toByteArray(StandardCharsets.UTF_8))
-            root.put("payloadFormat", 2)
-            root.put(
-                "kdf",
-                JSONObject()
-                    .put("algorithm", "PBKDF2WithHmacSHA256")
-                    .put("iterations", KDF_ITERATIONS)
-                    .put("salt", Base64.getEncoder().encodeToString(salt)),
-            )
-            root.put(
-                "cipher",
-                JSONObject()
-                    .put("algorithm", "AES/GCM/NoPadding")
-                    .put("iv", Base64.getEncoder().encodeToString(iv)),
-            )
-            root.put("payload", Base64.getEncoder().encodeToString(cipherText))
+            writeEncryptedEnvelope(root, payloadJson, passphrase!!)
         } else {
             root.put("tables", tableObject)
             preferencesObject?.let { root.put("preferences", it) }
@@ -184,6 +128,78 @@ object MochiBackup {
             "备份超过 32 MiB，无法导出；请先归档旧数据"
         }
         return BackupPayload(json, tables.size, rows, now, encrypted)
+    }
+
+    private fun exportAllTables(sqlite: androidx.sqlite.db.SupportSQLiteDatabase): Pair<JSONObject, Int> {
+        val tableObject = JSONObject()
+        var rows = 0
+        sqlite.beginTransaction()
+        try {
+            tables.forEach { table ->
+                val (array, count) = readTableRows(sqlite, table)
+                tableObject.put(table, array)
+                rows += count
+            }
+            sqlite.setTransactionSuccessful()
+        } finally {
+            sqlite.endTransaction()
+        }
+        return tableObject to rows
+    }
+
+    private fun readTableRows(sqlite: androidx.sqlite.db.SupportSQLiteDatabase, table: String): Pair<JSONArray, Int> {
+        val array = JSONArray()
+        var count = 0
+        sqlite.query("SELECT * FROM $table").use { cursor ->
+            val columns = cursor.columnNames
+            while (cursor.moveToNext()) {
+                array.put(cursorRowToJson(cursor, columns))
+                count++
+            }
+        }
+        return array to count
+    }
+
+    private fun cursorRowToJson(cursor: android.database.Cursor, columns: Array<String>): JSONObject {
+        val row = JSONObject()
+        columns.forEachIndexed { index, column ->
+            when (cursor.getType(index)) {
+                android.database.Cursor.FIELD_TYPE_NULL -> row.put(column, JSONObject.NULL)
+                android.database.Cursor.FIELD_TYPE_INTEGER -> row.put(column, cursor.getLong(index))
+                android.database.Cursor.FIELD_TYPE_FLOAT -> row.put(column, cursor.getDouble(index))
+                android.database.Cursor.FIELD_TYPE_BLOB -> {
+                    val encoded = Base64.getEncoder().encodeToString(cursor.getBlob(index))
+                    row.put(column, JSONObject().put("__blob__", encoded))
+                }
+                else -> row.put(column, cursor.getString(index))
+            }
+        }
+        return row
+    }
+
+    private fun writeEncryptedEnvelope(root: JSONObject, payloadJson: String, passphrase: CharArray) {
+        val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
+        val key = deriveKey(passphrase, salt, KDF_ITERATIONS)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(aadForSchema(SCHEMA).toByteArray(StandardCharsets.UTF_8))
+        val cipherText = cipher.doFinal(payloadJson.toByteArray(StandardCharsets.UTF_8))
+        root.put("payloadFormat", 2)
+        root.put(
+            "kdf",
+            JSONObject()
+                .put("algorithm", "PBKDF2WithHmacSHA256")
+                .put("iterations", KDF_ITERATIONS)
+                .put("salt", Base64.getEncoder().encodeToString(salt)),
+        )
+        root.put(
+            "cipher",
+            JSONObject()
+                .put("algorithm", "AES/GCM/NoPadding")
+                .put("iv", Base64.getEncoder().encodeToString(iv)),
+        )
+        root.put("payload", Base64.getEncoder().encodeToString(cipherText))
     }
 
     suspend fun restore(
@@ -202,31 +218,48 @@ object MochiBackup {
         }
         require(root.optString("app") == "mochi") { "这不是 Mochi 的备份文件" }
         val expectedTables = if (backupSchema == SCHEMA_V1) tablesV1 else tablesV2
+        val (tablesObject, preferencesObject) = extractTablesAndPrefs(root, backupSchema, passphrase)
+        val data = parseBackupTables(tablesObject, expectedTables)
+        require(data["ledger"].orEmpty().isNotEmpty()) { "备份里没有账本，拒绝用空文件覆盖当前数据" }
+        val parsedRows = data.values.sumOf { it.size }
 
-        var preferencesObject: JSONObject? = null
+        db.withTransaction {
+            restoreTablesInTransaction(db.openHelper.writableDatabase, expectedTables, data, backupSchema)
+        }
+        if (context != null) {
+            preferencesObject?.let { restorePreferences(context, it) }
+        }
+        return RestoreResult(expectedTables.size, parsedRows)
+    }
+
+    private fun extractTablesAndPrefs(
+        root: JSONObject,
+        backupSchema: Int,
+        passphrase: CharArray?,
+    ): Pair<JSONObject, JSONObject?> {
         val encrypted = root.optBoolean("encrypted", false)
-        val tablesObject = if (encrypted) {
+        if (encrypted) {
             val payload = decryptTables(root, passphrase, aadForSchema(backupSchema))
             val nestedTables = payload.optJSONObject("tables")
-            if (nestedTables != null) {
-                preferencesObject = payload.optJSONObject("preferences")
-                nestedTables
+            return if (nestedTables != null) {
+                nestedTables to payload.optJSONObject("preferences")
             } else {
-                preferencesObject = root.optJSONObject("preferences")
-                payload
-            }
-        } else {
-            preferencesObject = root.optJSONObject("preferences")
-            root.optJSONObject("tables") ?: error("备份缺少 tables")
-        }
-        if (!encrypted) {
-            root.optString("checksum").takeIf { it.isNotBlank() }?.let { expected ->
-                require(sha256(tablesObject.toString()) == expected) {
-                    "备份校验和不一致，文件可能被修改，拒绝恢复"
-                }
+                payload to root.optJSONObject("preferences")
             }
         }
+        val tablesObject = root.optJSONObject("tables") ?: error("备份缺少 tables")
+        root.optString("checksum").takeIf { it.isNotBlank() }?.let { expected ->
+            require(sha256(tablesObject.toString()) == expected) {
+                "备份校验和不一致，文件可能被修改，拒绝恢复"
+            }
+        }
+        return tablesObject to root.optJSONObject("preferences")
+    }
 
+    private fun parseBackupTables(
+        tablesObject: JSONObject,
+        expectedTables: List<String>,
+    ): Map<String, List<JSONObject>> {
         val data = mutableMapOf<String, List<JSONObject>>()
         expectedTables.forEach { table ->
             require(tablesObject.has(table)) { "备份缺少表：$table，拒绝恢复" }
@@ -235,51 +268,54 @@ object MochiBackup {
                 array.optJSONObject(index) ?: error("备份表 $table 第 ${index + 1} 行不是对象")
             }
         }
-        require(data["ledger"].orEmpty().isNotEmpty()) { "备份里没有账本，拒绝用空文件覆盖当前数据" }
-        val parsedRows = data.values.sumOf { it.size }
+        return data
+    }
 
-        db.withTransaction {
-            val sqlite = db.openHelper.writableDatabase
-            tablesV2.reversed().forEach { table -> sqlite.delete(table, null, null) }
-            expectedTables.forEach { table ->
-                data[table].orEmpty().forEach { row ->
-                    val values = ContentValues()
-                    row.keys().forEach { key ->
-                        val value = row.get(key)
-                        when (value) {
-                            null, JSONObject.NULL -> values.putNull(key)
-                            is Int -> values.put(key, value)
-                            is Long -> values.put(key, value)
-                            is Double -> values.put(key, value)
-                            is Boolean -> values.put(key, if (value) 1 else 0)
-                            is JSONObject -> {
-                                val blob = value.optString("__blob__")
-                                values.put(key, Base64.getDecoder().decode(blob))
-                            }
-                            else -> values.put(key, value.toString())
-                        }
-                    }
-                    require(sqlite.insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L) {
-                        "恢复 $table 时写入失败，已回滚"
-                    }
-                }
-                val actual = sqlite.query("SELECT COUNT(*) FROM $table").use { cursor ->
-                    cursor.moveToFirst()
-                    cursor.getInt(0)
-                }
-                require(actual == data[table].orEmpty().size) {
-                    "恢复 $table 后行数不一致，已回滚"
+    private fun restoreTablesInTransaction(
+        sqlite: androidx.sqlite.db.SupportSQLiteDatabase,
+        expectedTables: List<String>,
+        data: Map<String, List<JSONObject>>,
+        backupSchema: Int,
+    ) {
+        tablesV2.reversed().forEach { table -> sqlite.delete(table, null, null) }
+        expectedTables.forEach { table ->
+            data[table].orEmpty().forEach { row ->
+                val values = rowToContentValues(row)
+                require(sqlite.insert(table, SQLiteDatabase.CONFLICT_ABORT, values) != -1L) {
+                    "恢复 $table 时写入失败，已回滚"
                 }
             }
-            if (backupSchema == SCHEMA_V1) {
-                backfillSplitsAndPaymentsAfterRestore(sqlite)
+            val actual = sqlite.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                cursor.moveToFirst()
+                cursor.getInt(0)
             }
-            sqlite.execSQL("INSERT INTO `entry_fts`(`entry_fts`) VALUES('rebuild')")
+            require(actual == data[table].orEmpty().size) {
+                "恢复 $table 后行数不一致，已回滚"
+            }
         }
-        if (context != null) {
-            preferencesObject?.let { restorePreferences(context, it) }
+        if (backupSchema == SCHEMA_V1) {
+            backfillSplitsAndPaymentsAfterRestore(sqlite)
         }
-        return RestoreResult(expectedTables.size, parsedRows)
+        sqlite.execSQL("INSERT INTO `entry_fts`(`entry_fts`) VALUES('rebuild')")
+    }
+
+    private fun rowToContentValues(row: JSONObject): ContentValues {
+        val values = ContentValues()
+        row.keys().forEach { key ->
+            when (val value = row.get(key)) {
+                null, JSONObject.NULL -> values.putNull(key)
+                is Int -> values.put(key, value)
+                is Long -> values.put(key, value)
+                is Double -> values.put(key, value)
+                is Boolean -> values.put(key, if (value) 1 else 0)
+                is JSONObject -> {
+                    val blob = value.optString("__blob__")
+                    values.put(key, Base64.getDecoder().decode(blob))
+                }
+                else -> values.put(key, value.toString())
+            }
+        }
+        return values
     }
 
     private fun backfillSplitsAndPaymentsAfterRestore(sqlite: androidx.sqlite.db.SupportSQLiteDatabase) {

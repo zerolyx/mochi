@@ -47,7 +47,6 @@ import com.mochi.ledger.data.AccountEntity
 import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryEntity
 import com.mochi.ledger.data.EntryMeta
-import com.mochi.ledger.data.EntryTemplateStore
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.domain.EntryMemoryMatcher
 import com.mochi.ledger.domain.EntryMemoryResult

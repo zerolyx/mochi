@@ -184,7 +184,7 @@ data class StatsRange(
             else -> {
                 val days = ChronoUnit.DAYS.between(start, end) + 1
                 val prevEnd = start.minusDays(1)
-                StatsWindow(start, end, prevEnd.minusDays(days - 1), prevEnd, "之前等长 ${days} 天")
+                StatsWindow(start, end, prevEnd.minusDays(days - 1), prevEnd, "之前等长 $days 天")
             }
         }
     }

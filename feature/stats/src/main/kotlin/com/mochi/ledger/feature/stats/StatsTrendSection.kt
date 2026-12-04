@@ -296,7 +296,7 @@ private fun buildTrendBucketSummary(
             amt > 0L
         val avgHint = if (showAvgHint) {
             val diffPct = ((amt - avg).toDouble() / avg.toDouble() * 100.0).roundToInt()
-            if (diffPct >= 0) " · 高于日均 +$diffPct%" else " · 低于日均 ${diffPct}%"
+            if (diffPct >= 0) " · 高于日均 +$diffPct%" else " · 低于日均 $diffPct%"
         } else {
             ""
         }

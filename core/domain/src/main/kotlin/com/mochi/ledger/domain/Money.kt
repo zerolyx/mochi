@@ -114,6 +114,7 @@ object DisplayStyle {
     // 作为 Compose snapshot 状态，设置变更会让当前页面金额/日期显示立即重组。
     var showDecimals by mutableStateOf(true)
     var isoDates by mutableStateOf(false)
+
     /** 公共场景金额遮罩；只影响显示，不改变数据库与输入。 */
     var maskAmounts by mutableStateOf(false)
 }

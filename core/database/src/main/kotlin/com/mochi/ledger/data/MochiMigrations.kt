@@ -230,4 +230,3 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         }
     }
 }
-

@@ -9,7 +9,7 @@ import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryEntity
 import com.mochi.ledger.data.EntrySource
 import com.mochi.ledger.data.EntryType
-import com.mochi.ledger.data.ImportCategoryRule
+import com.mochi.ledger.data.ImportRowEntity
 import com.mochi.ledger.data.ImportRuleStore
 import com.mochi.ledger.data.ImportStatus
 import com.mochi.ledger.data.MochiDatabase
@@ -410,9 +410,7 @@ class ImportParserTest {
             val ledger = repo.ledgersNow().first()
             val allCats = repo.categoriesNow()
             val allAccounts = repo.accountsNow()
-
-            val bytes = file.readBytes()
-            val table = TableReader.read(bytes, file.name)
+            val table = TableReader.read(file.readBytes(), file.name)
             val parsed = BillParser.parse(table, allCats, "audit-hash", zone = ZoneId.of("Asia/Shanghai"))
             val existingKeys = repo.existingExternalKeys(ledger.id, parsed.rows.mapNotNull { it.externalKey })
             val plan = ImportPlanner.build(
@@ -424,95 +422,198 @@ class ImportParserTest {
                 now = now,
                 accounts = allAccounts,
             )
-
-            val expenses = plan.rows.filter {
-                it.normalizedType == EntryType.EXPENSE &&
-                    it.status != ImportStatus.PENDING &&
-                    it.normalizedAmountMinor > 0L
-            }
-            val incomes = plan.rows.filter {
-                it.normalizedType == EntryType.INCOME &&
-                    it.status != ImportStatus.PENDING &&
-                    it.normalizedAmountMinor > 0L
-            }
-            val refunds = plan.rows.filter { it.normalizedType == EntryType.REFUND && it.status != ImportStatus.PENDING }
-            val transfers = plan.rows.filter { it.normalizedType == EntryType.TRANSFER && it.status != ImportStatus.PENDING }
-            val catById = allCats.associateBy { it.id }
-
-            val expTotalAmt = expenses.sumOf { it.normalizedAmountMinor }.coerceAtLeast(1L)
-            val expOtherRows = expenses.count { it.categoryId == "cat-other-expense-other" || it.categoryId == null }
-            val expOtherAmt = expenses.filter { it.categoryId == "cat-other-expense-other" || it.categoryId == null }
-                .sumOf { it.normalizedAmountMinor }
-            val expSubRows = expenses.count { row ->
-                val cat = row.categoryId?.let { catById[it] }
-                cat != null && cat.parentId != null && cat.id != "cat-other-expense-other"
-            }
-            val expSubAmt = expenses.filter { row ->
-                val cat = row.categoryId?.let { catById[it] }
-                cat != null && cat.parentId != null && cat.id != "cat-other-expense-other"
-            }.sumOf { it.normalizedAmountMinor }
-
-            val rowById = plan.rows.associateBy { it.id }
-            val linkedRefunds = refunds.filter { it.linkedEntryId != null }
-            val linkedRefundAmt = linkedRefunds.sumOf { it.normalizedAmountMinor }
-            val refundTotalAmt = refunds.sumOf { it.normalizedAmountMinor }.coerceAtLeast(1L)
-            val futureRefundLinks = linkedRefunds.count { rf ->
-                val origOccurredAt = rowById[rf.linkedEntryId]?.occurredAt
-                val rfOccurredAt = rf.occurredAt
-                origOccurredAt != null && rfOccurredAt != null && origOccurredAt > rfOccurredAt + 60_000L
-            }
-
-            val expMapped = expenses.count { it.primaryAccountId != null }
-            val incMapped = incomes.count { it.primaryAccountId != null }
-            val transferPaired = transfers.count { it.primaryAccountId != null && it.counterAccountId != null }
-            val unknownCount = plan.rows.count { it.normalizedType == "unknown" }
-            val pendingCount = plan.rows.count { it.status == ImportStatus.PENDING }
-
-            val commitResult = repo.commitImport(plan.batch, plan.rows, now)
-            val allImportedEntries = repo.entriesBetween(listOf(ledger.id), 0L, Long.MAX_VALUE)
-            val importedCredit = com.mochi.ledger.domain.StatsEngine.linkedRefundCreditFor(
-                allImportedEntries,
-                allImportedEntries.filter { it.type == EntryType.REFUND },
-            )
-            val aaSummary = com.mochi.ledger.domain.FinancialAnalytics.detectPotentialAaOffsets(allImportedEntries, importedCredit)
-            val recurringPatterns = com.mochi.ledger.domain.FinancialAnalytics.detectRecurringPatterns(allImportedEntries, allCats)
-            val movementCount = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM account_movement").use {
-                it.moveToFirst()
-                it.getInt(0)
-            }
-            val netWorthAfter = repo.netWorthNow()
-
-            println(
-                "AUDIT_SUMMARY platform=${parsed.sourcePlatform} total=${plan.rows.size} pending=$pendingCount " +
-                    "types=${plan.rows.groupingBy { it.normalizedType }.eachCount()} " +
-                    "unknown=$unknownCount " +
-                    "expOtherRows=$expOtherRows/${expenses.size} (${if (expenses.isNotEmpty()) "%.1f".format(expOtherRows * 100.0 / expenses.size) else "0.0"}%) " +
-                    "expOtherAmt=${"%.1f".format(expOtherAmt * 100.0 / expTotalAmt)}% " +
-                    "expSubRows=$expSubRows/${expenses.size} (${if (expenses.isNotEmpty()) "%.1f".format(expSubRows * 100.0 / expenses.size) else "0.0"}%) " +
-                    "expSubAmt=${"%.1f".format(expSubAmt * 100.0 / expTotalAmt)}% " +
-                    "refundLinked=${linkedRefunds.size}/${refunds.size} (${if (refunds.isNotEmpty()) "%.1f".format(linkedRefundAmt * 100.0 / refundTotalAmt) else "100.0"}% amt) " +
-                    "futureRefundLinks=$futureRefundLinks " +
-                    "expMapped=$expMapped/${expenses.size} incMapped=$incMapped/${incomes.size} " +
-                    "transferPaired=$transferPaired/${transfers.size} " +
-                    "feeMinor=${plan.totalWithdrawalFeeMinor} " +
-                    "aaMatched=${aaSummary.matchedExpenseCount} aaOffsetMinor=${aaSummary.estimatedOffsetMinor} " +
-                    "recurringCount=${recurringPatterns.size} " +
-                    "commitImported=${commitResult.imported} failed=${commitResult.failed} " +
-                    "movements=$movementCount netWorth=$netWorthAfter",
-            )
-
-            assertEquals(0, futureRefundLinks)
-            assertEquals(0, commitResult.failed)
-            assertEquals(0, movementCount)
-            assertEquals(0L, netWorthAfter)
-            assertEquals(expenses.size, expMapped)
-            assertEquals(incomes.size, incMapped)
-            val refundRate = if (refunds.isNotEmpty()) linkedRefunds.size * 100.0 / refunds.size else 100.0
-            assertTrue("Refund link rate should be high", refundRate >= 85.0)
-            assertTrue("Expense Other share should drop drastically", expOtherAmt * 100.0 / expTotalAmt <= 30.0)
+            verifyExternalWechatAudit(db, repo, ledger.id, allCats, parsed.sourcePlatform, plan, now)
         } finally {
             db.close()
         }
+    }
+
+    private suspend fun verifyExternalWechatAudit(
+        db: MochiDatabase,
+        repo: MochiRepository,
+        ledgerId: String,
+        allCats: List<CategoryEntity>,
+        platform: String,
+        plan: ImportPlan,
+        now: Long,
+    ) {
+        val expenses = plan.rows.filter {
+            it.normalizedType == EntryType.EXPENSE &&
+                it.status != ImportStatus.PENDING &&
+                it.normalizedAmountMinor > 0L
+        }
+        val incomes = plan.rows.filter {
+            it.normalizedType == EntryType.INCOME &&
+                it.status != ImportStatus.PENDING &&
+                it.normalizedAmountMinor > 0L
+        }
+        val refunds = plan.rows.filter { it.normalizedType == EntryType.REFUND && it.status != ImportStatus.PENDING }
+        val catById = allCats.associateBy { it.id }
+
+        val expTotalAmt = expenses.sumOf { it.normalizedAmountMinor }.coerceAtLeast(1L)
+        val expOtherRows = expenses.count { it.categoryId == "cat-other-expense-other" || it.categoryId == null }
+        val expOtherAmt = expenses
+            .filter { it.categoryId == "cat-other-expense-other" || it.categoryId == null }
+            .sumOf { it.normalizedAmountMinor }
+        val (expSubRows, expSubAmt) = summarizeSubcategoryExpenses(expenses, catById)
+
+        val rowById = plan.rows.associateBy { it.id }
+        val linkedRefunds = refunds.filter { it.linkedEntryId != null }
+        val futureRefundLinks = countFutureRefundLinks(linkedRefunds, rowById)
+
+        val expMapped = expenses.count { it.primaryAccountId != null }
+        val incMapped = incomes.count { it.primaryAccountId != null }
+        val commitResult = repo.commitImport(plan.batch, plan.rows, now)
+        val allImported = repo.entriesBetween(listOf(ledgerId), 0L, Long.MAX_VALUE)
+        val importedCredit = com.mochi.ledger.domain.StatsEngine.linkedRefundCreditFor(
+            allImported,
+            allImported.filter { it.type == EntryType.REFUND },
+        )
+        val aaSummary = com.mochi.ledger.domain.FinancialAnalytics.detectPotentialAaOffsets(allImported, importedCredit)
+        val recurringCount = com.mochi.ledger.domain.FinancialAnalytics.detectRecurringPatterns(allImported, allCats).size
+        val movementCount = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM account_movement").use {
+            it.moveToFirst()
+            it.getInt(0)
+        }
+        val netWorthAfter = repo.netWorthNow()
+
+        logExternalWechatAudit(
+            platform = platform,
+            plan = plan,
+            expenses = expenses,
+            incomes = incomes,
+            refunds = refunds,
+            expOtherRows = expOtherRows,
+            expOtherAmt = expOtherAmt,
+            expTotalAmt = expTotalAmt,
+            expSubRows = expSubRows,
+            expSubAmt = expSubAmt,
+            linkedRefunds = linkedRefunds,
+            futureRefundLinks = futureRefundLinks,
+            expMapped = expMapped,
+            incMapped = incMapped,
+            aaMatched = aaSummary.matchedExpenseCount,
+            aaOffsetMinor = aaSummary.estimatedOffsetMinor,
+            recurringCount = recurringCount,
+            commitResult = commitResult,
+            movementCount = movementCount,
+            netWorthAfter = netWorthAfter,
+        )
+
+        assertExternalAuditAssertions(
+            futureRefundLinks = futureRefundLinks,
+            commitFailed = commitResult.failed,
+            movementCount = movementCount,
+            netWorthAfter = netWorthAfter,
+            expenseCount = expenses.size,
+            expMapped = expMapped,
+            incomeCount = incomes.size,
+            incMapped = incMapped,
+            refundCount = refunds.size,
+            linkedRefundCount = linkedRefunds.size,
+            expOtherAmt = expOtherAmt,
+            expTotalAmt = expTotalAmt,
+        )
+    }
+
+    private fun summarizeSubcategoryExpenses(
+        expenses: List<ImportRowEntity>,
+        catById: Map<String, CategoryEntity>,
+    ): Pair<Int, Long> {
+        val subs = expenses.filter { row ->
+            val cat = row.categoryId?.let { catById[it] }
+            cat != null && cat.parentId != null && cat.id != "cat-other-expense-other"
+        }
+        return subs.size to subs.sumOf { it.normalizedAmountMinor }
+    }
+
+    private fun countFutureRefundLinks(
+        linkedRefunds: List<ImportRowEntity>,
+        rowById: Map<String, ImportRowEntity>,
+    ): Int = linkedRefunds.count { rf ->
+        val origOccurredAt = rowById[rf.linkedEntryId]?.occurredAt
+        val rfOccurredAt = rf.occurredAt
+        origOccurredAt != null && rfOccurredAt != null && origOccurredAt > rfOccurredAt + 60_000L
+    }
+
+    @Suppress("LongParameterList")
+    private fun assertExternalAuditAssertions(
+        futureRefundLinks: Int,
+        commitFailed: Int,
+        movementCount: Int,
+        netWorthAfter: Long,
+        expenseCount: Int,
+        expMapped: Int,
+        incomeCount: Int,
+        incMapped: Int,
+        refundCount: Int,
+        linkedRefundCount: Int,
+        expOtherAmt: Long,
+        expTotalAmt: Long,
+    ) {
+        assertEquals(0, futureRefundLinks)
+        assertEquals(0, commitFailed)
+        assertEquals(0, movementCount)
+        assertEquals(0L, netWorthAfter)
+        assertEquals(expenseCount, expMapped)
+        assertEquals(incomeCount, incMapped)
+        val refundRate = if (refundCount > 0) linkedRefundCount * 100.0 / refundCount else 100.0
+        assertTrue("Refund link rate should be high", refundRate >= 85.0)
+        assertTrue("Expense Other share should drop drastically", expOtherAmt * 100.0 / expTotalAmt <= 30.0)
+    }
+
+    private fun formatPercent(numerator: Number, denominator: Number): String {
+        val den = denominator.toDouble()
+        return if (den > 0.0) "%.1f".format(numerator.toDouble() * 100.0 / den) else "0.0"
+    }
+
+    @Suppress("LongParameterList")
+    private fun logExternalWechatAudit(
+        platform: String,
+        plan: ImportPlan,
+        expenses: List<ImportRowEntity>,
+        incomes: List<ImportRowEntity>,
+        refunds: List<ImportRowEntity>,
+        expOtherRows: Int,
+        expOtherAmt: Long,
+        expTotalAmt: Long,
+        expSubRows: Int,
+        expSubAmt: Long,
+        linkedRefunds: List<ImportRowEntity>,
+        futureRefundLinks: Int,
+        expMapped: Int,
+        incMapped: Int,
+        aaMatched: Int,
+        aaOffsetMinor: Long,
+        recurringCount: Int,
+        commitResult: MochiRepository.ImportCommitResult,
+        movementCount: Int,
+        netWorthAfter: Long,
+    ) {
+        val transfers = plan.rows.filter { it.normalizedType == EntryType.TRANSFER && it.status != ImportStatus.PENDING }
+        val transferPaired = transfers.count { it.primaryAccountId != null && it.counterAccountId != null }
+        val unknownCount = plan.rows.count { it.normalizedType == "unknown" }
+        val pendingCount = plan.rows.count { it.status == ImportStatus.PENDING }
+        val linkedRefundAmt = linkedRefunds.sumOf { it.normalizedAmountMinor }
+        val refundTotalAmt = refunds.sumOf { it.normalizedAmountMinor }.coerceAtLeast(1L)
+        val expOtherPct = formatPercent(expOtherRows, expenses.size)
+        val expSubPct = formatPercent(expSubRows, expenses.size)
+        val refundAmtPct = if (refunds.isNotEmpty()) formatPercent(linkedRefundAmt, refundTotalAmt) else "100.0"
+        println(
+            "AUDIT_SUMMARY platform=$platform total=${plan.rows.size} pending=$pendingCount " +
+                "types=${plan.rows.groupingBy { it.normalizedType }.eachCount()} " +
+                "unknown=$unknownCount expOtherRows=$expOtherRows/${expenses.size} ($expOtherPct%) " +
+                "expOtherAmt=${formatPercent(expOtherAmt, expTotalAmt)}% " +
+                "expSubRows=$expSubRows/${expenses.size} ($expSubPct%) " +
+                "expSubAmt=${formatPercent(expSubAmt, expTotalAmt)}% " +
+                "refundLinked=${linkedRefunds.size}/${refunds.size} ($refundAmtPct% amt) " +
+                "futureRefundLinks=$futureRefundLinks expMapped=$expMapped/${expenses.size} " +
+                "incMapped=$incMapped/${incomes.size} transferPaired=$transferPaired/${transfers.size} " +
+                "feeMinor=${plan.totalWithdrawalFeeMinor} aaMatched=$aaMatched " +
+                "aaOffsetMinor=$aaOffsetMinor recurringCount=$recurringCount " +
+                "commitImported=${commitResult.imported} failed=${commitResult.failed} " +
+                "movements=$movementCount netWorth=$netWorthAfter",
+        )
     }
 
     @Test
@@ -634,7 +735,7 @@ class ImportParserTest {
         val bannerPrefix = "------------------------\n支付宝（中国）网络技术有限公司 电子客户回单\n"
         val csv = bannerPrefix + """
             交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,
-            2026-07-07 23:42:26,日用百货,某网店,ali***@example.com,退款-商品A,不计收支,15.80,工商银行储蓄卡(6630),退款成功,2026062522001400001000000001_refund_1,MORD1001,,
+            ${"2026-07-07 23:42:26,日用百货,某网店,ali***@example.com,退款-商品A,不计收支,15.80,"}工商银行储蓄卡(6630),退款成功,2026062522001400001000000001_refund_1,MORD1001,,
             2026-06-25 13:37:44,日用百货,某网店,ali***@example.com,商品A,支出,15.80,工商银行储蓄卡(6630)&支付宝立减,交易关闭,2026062522001400001000000001,MORD1001,,
             2026-06-26 10:00:00,日用百货,未支付订单,shop***@example.com,商品B,不计收支,35.00,,交易关闭,2026062622001400001000000002,MORD1002,,
             2026-06-27 11:00:00,服饰装扮,户外店,cloth***@example.com,防晒衣,不计收支,79.00,他人代付账户,交易成功,2026062722001400001000000003,MORD1003,,
@@ -743,5 +844,4 @@ class ImportParserTest {
         assertTrue(sbuxRow.selected)
         assertEquals("", sbuxRow.message)
     }
-
 }

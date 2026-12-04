@@ -79,8 +79,6 @@ import com.mochi.ledger.feature.manage.MeDestination
 import com.mochi.ledger.feature.manage.MeRoute
 import com.mochi.ledger.feature.manage.SavingsRoute
 import com.mochi.ledger.feature.stats.StatsRoute
-import com.mochi.ledger.ui.MochiMotion
-import com.mochi.ledger.ui.animationsEnabled
 import com.mochi.ledger.ui.theme.LocalTones
 import com.mochi.ledger.ui.theme.MochiTheme
 import kotlinx.coroutines.delay

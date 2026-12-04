@@ -1,6 +1,5 @@
 package com.mochi.ledger.ui
 
-import android.content.Context
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule

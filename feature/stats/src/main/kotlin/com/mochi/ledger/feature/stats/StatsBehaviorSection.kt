@@ -36,7 +36,6 @@ import com.mochi.ledger.ui.components.EntryRow
 import com.mochi.ledger.ui.components.MochiCard
 import com.mochi.ledger.ui.theme.LocalTones
 import com.mochi.ledger.ui.theme.MochiType
-import java.time.LocalDate
 import kotlin.math.roundToInt
 
 @Composable
