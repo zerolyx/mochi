@@ -1,5 +1,6 @@
 package com.mochi.ledger.feature.stats
 
+import androidx.compose.runtime.Immutable
 import com.mochi.ledger.core.navigation.StatsDrill
 import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryEntity
@@ -19,6 +20,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
+@Immutable
 internal data class AnalyzedStatsBundle(
     val result: StatsResult,
     val snapshot: StatsSnapshot,
@@ -224,6 +226,7 @@ internal fun filterYearEntries(
     return (selectedEntries + selectedRefunds).distinctBy { it.id } to outlierIds
 }
 
+@Immutable
 internal data class DrillSpec(
     val activeWindow: StatsWindow,
     val filter: StatsFilter,
@@ -232,6 +235,7 @@ internal data class DrillSpec(
     val filterCategoryIds: Set<String>?,
 )
 
+@Immutable
 internal data class DrillOptions(
     val categoryId: String? = null,
     val merchant: String? = null,

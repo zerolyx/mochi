@@ -89,18 +89,16 @@ class MochiWidgetProvider : AppWidgetProvider() {
         private const val TITLE = "本月净支出"
         private const val HIDDEN_AMOUNT = "¥•••"
 
-        private fun amountsHidden(context: Context): Boolean {
+        internal fun amountsHidden(context: Context): Boolean {
             val prefs = context.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
             return prefs.getBoolean("mask_amounts", false) || prefs.getBoolean("app_lock", false)
         }
 
-        private fun publish(
+        internal fun buildRemoteViews(
             context: Context,
-            manager: AppWidgetManager,
-            ids: IntArray,
             title: String,
             amount: String,
-        ) {
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_mochi)
             views.setTextViewText(R.id.widget_title, title)
             views.setTextViewText(R.id.widget_amount, amount)
@@ -116,7 +114,17 @@ class MochiWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_amount, click)
             views.setOnClickPendingIntent(R.id.widget_title, click)
-            manager.updateAppWidget(ids, views)
+            return views
+        }
+
+        private fun publish(
+            context: Context,
+            manager: AppWidgetManager,
+            ids: IntArray,
+            title: String,
+            amount: String,
+        ) {
+            manager.updateAppWidget(ids, buildRemoteViews(context, title, amount))
         }
 
         fun refresh(context: Context) {

@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -22,6 +23,7 @@ import kotlin.math.abs
  * 设计令牌沿用 V1.9/V2.2 原型：暖纸、松墨绿、柔珊瑚，数字/标题用中文衬线。
  * V3 新增的 canvas / pineSoft / sage / coralSoft / isDark 保留为别名，避免改调用点。
  */
+@Immutable
 data class MochiTones(
     val paper: Color,
     val canvas: Color,
@@ -95,6 +97,7 @@ internal val DarkTones = MochiTones(
 )
 
 /** 分类的低饱和莫兰迪双色令牌：图标前景色与柔和圆底色。 */
+@Immutable
 data class CategoryTone(
     val fg: Color,
     val bg: Color,

@@ -1,6 +1,7 @@
 package com.mochi.ledger.feature.entry
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -291,6 +292,7 @@ internal data class StagedReceiptImage(
     val bytes: ByteArray,
 )
 
+@Immutable
 internal data class EntryBaseline(
     val type: String,
     val amountText: String,

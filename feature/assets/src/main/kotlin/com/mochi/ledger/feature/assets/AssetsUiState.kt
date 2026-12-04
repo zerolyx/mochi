@@ -1,8 +1,10 @@
 package com.mochi.ledger.feature.assets
 
+import androidx.compose.runtime.Immutable
 import com.mochi.ledger.data.AccountWithBalance
 import com.mochi.ledger.data.LoanWithPaid
 
+@Immutable
 data class AssetsUiState(
     val selectedLedgerId: String? = null,
     val accounts: List<AccountWithBalance> = emptyList(),
@@ -14,6 +16,7 @@ data class AssetsUiState(
     val maskAmounts: Boolean = false,
 )
 
+@Immutable
 data class AssetsCallbacks(
     val onOpenDetail: (String) -> Unit = {},
     val onOpenInstallments: () -> Unit = {},

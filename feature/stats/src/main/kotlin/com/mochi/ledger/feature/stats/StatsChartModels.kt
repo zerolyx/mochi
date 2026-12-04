@@ -1,6 +1,7 @@
 package com.mochi.ledger.feature.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -99,6 +100,7 @@ internal val V22AnimationMillis = MochiMotion.standardMillis
 internal val V22DashPattern = floatArrayOf(10f, 8f)
 internal val V22CursorDash = floatArrayOf(3.5f, 4f)
 
+@Immutable
 internal data class V22Axis(val min: Double, val max: Double, val ticks: List<Double>) {
     val isEmpty: Boolean get() = ticks.isEmpty() || max <= min
     val inTenThousands: Boolean get() = maxOf(abs(min), abs(max)) >= 10_000.0

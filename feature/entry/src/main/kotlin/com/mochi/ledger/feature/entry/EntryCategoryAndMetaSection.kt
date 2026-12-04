@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,7 @@ import com.mochi.ledger.ui.theme.MochiType
 import com.mochi.ledger.ui.theme.categoryTone
 import java.time.ZoneId
 
+@Immutable
 internal data class CategoryDisplayState(
     val showEntryFacts: Boolean,
     val activeParent: CategoryEntity?,
@@ -445,6 +447,7 @@ private fun TransferCrossCurrencyInputs(
     Spacer(Modifier.height(6.dp))
 }
 
+@Immutable
 internal data class RemarkSectionState(
     val editing: Boolean,
     val showEntryFacts: Boolean,
@@ -459,6 +462,7 @@ internal data class RemarkSectionState(
     val zone: ZoneId,
 )
 
+@Immutable
 internal data class RemarkSectionActions(
     val onToggleExcludeBudget: () -> Unit,
     val onPickReceipt: () -> Unit,

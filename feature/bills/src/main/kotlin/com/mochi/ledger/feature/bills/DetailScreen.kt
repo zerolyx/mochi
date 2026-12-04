@@ -488,7 +488,9 @@ private fun DetailDialogsHost(
                 onDismissDialog()
                 scope.launch {
                     val result = viewModel.deleteEntry(current.id)
-                    if (result.isSuccess) onDeleted()
+                    if (result.isSuccess) {
+                        withContext(Dispatchers.Main.immediate) { onDeleted() }
+                    }
                 }
             },
             onDismiss = onDismissDialog,

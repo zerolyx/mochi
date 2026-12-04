@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
+@Immutable
 internal data class TrendCardModel(
     val data: StatsResult,
     val metric: StatsMetric,
@@ -65,6 +67,7 @@ internal data class TrendCardModel(
     val selectedIndex: Int,
 )
 
+@Immutable
 internal data class TrendCardActions(
     val onChangeTrendMode: (TrendViewMode) -> Unit,
     val onToggleCompare: () -> Unit,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 internal data class ImportPreviewModel(
     val plan: ImportPlan,
     val rows: List<ImportRowEntity>,
@@ -79,6 +81,7 @@ internal data class ImportPreviewModel(
     val recordWithdrawalFees: Boolean,
 )
 
+@Immutable
 internal data class ImportPreviewActions(
     val onToggleRecordFees: () -> Unit,
     val onQuickCreateChannel: (UnmatchedChannelSuggestion) -> Unit,

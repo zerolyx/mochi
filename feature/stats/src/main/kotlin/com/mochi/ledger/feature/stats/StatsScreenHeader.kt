@@ -26,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import com.mochi.ledger.ui.theme.LocalTones
 import com.mochi.ledger.ui.theme.MochiType
 import java.time.LocalDate
 
+@Immutable
 internal data class StatsHeaderState(
     val metric: StatsMetric,
     val rangeType: StatsRangeType,
@@ -78,6 +80,7 @@ internal data class StatsHeaderState(
     val accountNameById: Map<String, String>,
 )
 
+@Immutable
 internal data class StatsHeaderActions(
     val onSelectMetric: (StatsMetric) -> Unit,
     val onLaunchExport: () -> Unit,

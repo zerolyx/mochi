@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import com.mochi.ledger.ui.theme.LocalTones
 import com.mochi.ledger.ui.theme.MochiType
 import java.time.LocalDate
 
+@Immutable
 internal data class StatsDerivedData(
     val previousAnalysis: StatsResult?,
     val previousPoints: List<V22TrendPoint>,
@@ -290,6 +292,7 @@ private fun computeRawOutliers(sourceSnapshot: StatsSnapshot?): OutlierAnalysis 
     return FinancialAnalytics.analyzeOutliers(snap.current, baseCredit, snap.window.dayCount)
 }
 
+@Immutable
 internal data class StatsContentContext(
     val data: StatsResult,
     val derived: StatsDerivedData,
@@ -324,6 +327,7 @@ internal data class StatsContentContext(
     val filter: StatsFilter,
 )
 
+@Immutable
 internal data class StatsContentActions(
     val onShiftPeriod: (Long) -> Unit,
     val onShowNetBreakdown: () -> Unit,

@@ -28,9 +28,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -120,6 +123,7 @@ fun MochiRoot(
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun MochiAppHost(
     vm: AppShellViewModel,
@@ -181,7 +185,12 @@ private fun MochiAppHost(
     val showNavigationChrome = currentTab != null && !(currentTab == MainTab.ME && meSubpageOpen)
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
 
-    Box(Modifier.fillMaxSize().background(tones.paper)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(tones.paper)
+            .semantics { testTagsAsResourceId = true },
+    ) {
         MochiChromeScaffold(
             isTablet = isTablet,
             showNavigationChrome = showNavigationChrome,

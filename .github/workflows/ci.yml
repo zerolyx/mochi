@@ -40,8 +40,8 @@ jobs:
       - name: Screenshot Tests
         run: ./gradlew :app:testDebugUnitTest -PonlyScreenshots=true --no-daemon
 
-      - name: Android Lint & Debug APK
-        run: ./gradlew :app:lintDebug :app:assembleDebug --no-daemon
+      - name: Android Lint, Tests Compile & APKs
+        run: ./gradlew :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin :benchmark:assembleBenchmarkRelease --no-daemon
 
       - name: Release Build Check
         run: ./gradlew :app:assembleRelease --no-daemon

@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.mochi.android.hilt)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 val robolectricJarDir: File = rootProject.layout.projectDirectory.dir(".robolectric").asFile
@@ -33,6 +34,15 @@ detekt {
     allRules = false
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     baseline = file("detekt-baseline.xml")
+}
+
+composeCompiler {
+    stabilityConfigurationFile.set(rootProject.layout.projectDirectory.file("config/compose/stability.conf"))
+    if (providers.gradleProperty("enableComposeCompilerMetrics").orNull?.toBoolean() == true) {
+        val outDir = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination.set(outDir)
+        reportsDestination.set(outDir)
+    }
 }
 
 android {
@@ -95,6 +105,10 @@ android {
 
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    }
+
+    sourceSets {
+        getByName("androidTest").assets.srcDir(rootProject.file("core/database/schemas"))
     }
 
     testOptions {
@@ -163,6 +177,8 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":benchmark"))
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
@@ -175,5 +191,14 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    dexLayoutOptimization = true
 }
