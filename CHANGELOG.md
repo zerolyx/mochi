@@ -14,7 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Configured Compose Compiler stability configuration (`config/compose/stability.conf`) and metrics reporting (`34 -> 1` unstable classes, `0` non-skippable composables).
   - Added Room `PagingSource` + Paging3 integration for scalable bill history scrolling.
 - **Instrumented Golden-Path Tests**: Added `RoomMigrationInstrumentedTest`, `EntryFlowInstrumentedTest`, `EncryptedBackupInstrumentedTest`, and `WidgetPrivacyLockInstrumentedTest` under `app/src/androidTest`.
-- **Code Quality & Open-Source Documentation**: Enabled Ktlint formatting checks via `detekt-formatting`, enforced `lint { abortOnError = true; checkReleaseBuilds = true }` on `:app`, added `CHANGELOG.md`, and documented reproducible builds in `docs/REPRODUCIBLE_BUILD.md`.
+- **Code Quality & Open-Source Documentation**: Enabled Ktlint formatting checks via `detekt-formatting`, enforced `lint { abortOnError = true; checkReleaseBuilds = true }` on `:app`, preserved bilingual flagship README & visual assets (`README.md`, `README.en.md`, `docs/assets/*`, `CODE_OF_CONDUCT.md`), added `CHANGELOG.md`, and documented reproducible builds in `docs/REPRODUCIBLE_BUILD.md`.
+- **ViewModel Test Contract Integration (PR #11)**: Ported and expanded constructor-injected ViewModel behavioral tests contributed by `@chinokoyuki` in PR #11 (`AppShellViewModelTest`, `MochiSessionStatePersistenceTest`, `HomeViewModelTest`, `EntryViewModelTest`) onto the Hilt + `:core:datastore` + scoped ViewModel architecture.
 
 ### Changed
 - **Database Schema v7 & Split Repositories**: Migrated database layer into `:core:database` (Room 2.7.1, schema v7) and split domain persistence into cohesive repositories (`LedgerRepository`, `AccountRepository`, `EntryRepository`, `PlanningRepository`, `ImportRepository`, `HealthRepository`).

@@ -22,11 +22,11 @@
 <br/>
 
 [下载预览版](https://github.com/zerolyx/mochi/releases/tag/v3.0.0-preview) ·
-[核心体验](#从记一笔到可回查的支出复盘) ·
+[核心体验](#从记一笔导旧账到可回查的支出复盘) ·
 [双主题美学](#柔光暖纸与深夜深墨) ·
 [财务铁律](#财务铁律与隐私边界) ·
 [系统架构](#分层架构与测试基线) ·
-[从源码构建](#从源码运行) ·
+[从源码构建](#下载安装与从源码运行) ·
 [**English**](README.en.md)
 
 </div>
@@ -134,11 +134,15 @@ Mochi 的每一笔写入都在单个 Room 事务内完成，关键规则由 JVM 
   <img src="docs/assets/architecture.svg" alt="Mochi 分层架构图" width="1280">
 </picture>
 
-- **`ui/`**：Jetpack Compose 页面、暖纸/深墨双主题令牌、通用手账组件与统一动效；仅向 `MochiViewModel` 订阅状态。
-- **`domain/`**：**纯 Kotlin 实现，零 Android 依赖**；承载金额计算、账户方向矩阵、统计引擎、账期切分与速记解析，可在纯 JVM 下毫秒级验证口径。
-- **`data/`**：Room（schema v6，保留 v1→v6 快照与显式 `Migration`）、`MochiRepository` 事务封装、CSV/XLSX 导入解析器与加密备份引擎。
+- **16 模块整洁架构 + Hilt KSP 装配**：由 `build-logic` Convention Plugins 统一治理 16 个 Gradle 子工程，告别历史巨型单体与手工容器：
+  - **`:core:domain`**：**纯 Kotlin 实现，零 Android 依赖**；承载 `Money`、账户方向矩阵、统计时间窗与纯领域规则，可在纯 JVM 下毫秒级验证。
+  - **`:core:datastore` & `:core:database`**：Jetpack DataStore + `LegacyPrefsMigrator`（无损自动迁移旧偏好）；Room 2.7.1（schema v7，保留 `core/database/schemas/` v1–v7 快照与显式 `Migration`）及 Paging3 `PagingSource`。
+  - **`:core:data`**：按聚合拆分为 `LedgerRepository`、`AccountRepository`、`EntryRepository`、`PlanningRepository`、`ImportRepository`、`HealthRepository` 与 `MochiSessionState`，统一管理事务与导入/备份规则。
+  - **`:core:designsystem` / `:core:navigation` / `:core:ui`**：双主题令牌、类型安全 Navigation Compose 路由与可复用手账组件。
+  - **7 个独立 `:feature:*` 模块（`home` / `entry` / `bills` / `stats` / `assets` / `import` / `manage`）+ `:app`**：按业务域隔离为独立 `@HiltViewModel` 与 Compose 页面，`:app` 仅保留 `@HiltAndroidApp` 宿主壳、`AppShellViewModel` 与桌面微件/通知调度。
+  - **`:benchmark` & Compose 稳定性治理**：启用 Compose 稳定性配置文件（`config/compose/stability.conf`）与 Baseline Profile（`app/src/release/generated/baselineProfiles/`），优化冷启动与列表滑动帧率。
 
-深入了解数据表与写入事务链路，请参阅 [架构说明](docs/ARCHITECTURE.md)。
+深入了解数据表、模块边界与写入事务链路，请参阅 [架构说明](docs/ARCHITECTURE.md)。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
@@ -160,14 +164,20 @@ Mochi 的每一笔写入都在单个 Room 事务内完成，关键规则由 JVM 
 # 构建 Debug APK
 ./gradlew :app:assembleDebug
 
-# 运行单元测试（JVM + Robolectric）
-./gradlew :app:testDebugUnitTest
+# 全模块单元测试（纯 JVM + Robolectric）
+./gradlew :core:domain:test testDebugUnitTest
 
-# Android Lint 静态检查
-./gradlew :app:lintDebug
+# 代码静态检查（零基线 Detekt + Ktlint + Android Lint）
+./gradlew detekt lintDebug
+
+# Robolectric UI 截图测试
+./gradlew :app:testDebugUnitTest -PonlyScreenshots=true
+
+# 构建可复现的 Release 未签名 APK（详见 docs/REPRODUCIBLE_BUILD.md）
+./gradlew :app:assembleRelease
 ```
 
-> Windows 请使用 `.\gradlew.bat`。若身处中国大陆需要优先使用阿里云 Maven 镜像，可附加 `-PuseChinaMirrors=true`。详细环境与签名配置请参阅 [开发指南](docs/DEVELOPMENT.md)。
+> Windows 请使用 `.\gradlew.bat`。若身处中国大陆需要优先使用阿里云 Maven 镜像，可附加 `-PuseChinaMirrors=true`。详细环境、Baseline Profile 与签名配置请参阅 [开发指南](docs/DEVELOPMENT.md) 与 [可复现构建](docs/REPRODUCIBLE_BUILD.md)。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
@@ -178,14 +188,14 @@ Mochi 的每一笔写入都在单个 Room 事务内完成，关键规则由 JVM 
 ## 文档导航与开源协作
 
 - **使用指南**：[下载安装](docs/INSTALL.md) · [使用与数据说明](docs/USAGE.md) · [界面图册](docs/SCREENSHOTS.md) · [功能与边界](docs/FEATURES.md)
-- **研发文档**：[开发指南](docs/DEVELOPMENT.md) · [架构说明](docs/ARCHITECTURE.md) · [文档总索引](docs/README.md) · [变更记录](CHANGELOG.md)
+- **研发文档**：[开发指南](docs/DEVELOPMENT.md) · [架构说明](docs/ARCHITECTURE.md) · [可复现构建](docs/REPRODUCIBLE_BUILD.md) · [文档总索引](docs/README.md) · [变更记录](CHANGELOG.md)
 - **社区与安全**：[参与贡献](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)
 
 ### 开源许可
 
 代码与文档采用 [MIT License](LICENSE) 开源协议。
 
-内置字体 `app/src/main/res/font/mochi_serif.otf` 为 **Noto Serif CJK SC** 子集，遵循独立的 [SIL Open Font License 1.1](app/src/main/assets/licenses/NotoSerifCJK-OFL.txt)，不在 MIT 协议覆盖范围内。
+内置字体 `core/designsystem/src/main/res/font/mochi_serif.otf` 为 **Noto Serif CJK SC** 子集，遵循独立的 [SIL Open Font License 1.1](app/src/main/assets/licenses/NotoSerifCJK-OFL.txt)，不在 MIT 协议覆盖范围内。
 
 <div align="center">
 

@@ -8,16 +8,22 @@
 
 数据怎么存、钱怎么算、写入走哪条路。改动数据层之前请先读完这篇。
 
-## 1. 分层
+## 1. 16 模块分层与依赖装配
 
-| 层 | 位置 | 职责 | 依赖方向 |
-| :--- | :--- | :--- | :--- |
-| 界面 | `ui/` | Compose 页面、主题、通用组件、动效 | 只能向上调用 ViewModel |
-| 状态 | `ui/MochiViewModel.kt`、`ui/MochiApp.kt` | 页面状态、路由、二级页返回 | 调用 `domain/` 与 `data/` |
-| 领域 | `domain/` | 金额、账户方向、记账规则、统计引擎、账期、速记解析 | **纯 Kotlin，不依赖 Android**，可 JVM 单测 |
-| 数据 | `data/` | Room 实体与 DAO、Repository、导入解析、备份、CSV、偏好存储 | 唯一会写数据库的层 |
+Mochi 采用由 `build-logic` Convention Plugins 治理的 16 模块架构，使用 **Hilt + KSP** 完成跨模块依赖注入（已全面演进替代早期单体 `MochiViewModel` 与手工容器）：
 
-`domain/` 不碰 `Context`，这是"口径能被测试锁死"的前提：所有财务规则都能用普通单元测试覆盖，不需要真机。
+| 模块 / 层 | 职责 | 依赖方向 |
+| :--- | :--- | :--- |
+| `:app` | 应用壳层、`MainActivity`、类型安全 `NavHost`、`AppShellViewModel`、应用锁与 WorkManager | 组合 `:feature:*` 与 `:core:*` |
+| `:feature:*`（`home` / `entry` / `bills` / `stats` / `assets` / `import` / `manage`） | 各业务域 Compose 页面与独立 `@HiltViewModel` | 依赖 `:core:data`、`:core:ui`、`:core:designsystem`、`:core:navigation` |
+| `:core:ui` / `:core:designsystem` / `:core:navigation` | 通用手账组件、双主题视觉令牌与路由定义 | 依赖 `:core:domain` 与 `:core:data`（仅 UI 契约） |
+| `:core:data` | 拆分后的聚合仓储（`LedgerRepository`、`AccountRepository`、`EntryRepository`、`PlanningRepository`、`ImportRepository`、`HealthRepository`）、`MochiSessionState`、统计引擎、导入解析与加密备份 | 依赖 `:core:domain`、`:core:database`、`:core:datastore` |
+| `:core:database` | Room 2.7.1 数据库、实体、DAO、`PagingSource` 与 `Migration`（schema v1–v7） | 依赖 `:core:domain` |
+| `:core:datastore` | Jetpack DataStore 与 `LegacyPrefsMigrator` | 独立存储抽象 |
+| `:core:domain` | 金额、账期模型、基础领域不变量 | **纯 Kotlin，不依赖 Android**，可 JVM 单测 |
+| `:benchmark` | Macrobenchmark 与 Release Baseline / Startup Profile 生成 | 观测 `:app` |
+
+`domain/` 与纯 Kotlin 规则不碰 Android `Context`，这是"口径能被测试锁死"的前提：所有核心财务规则都能用普通 JVM 单元测试毫秒级覆盖，不需要真机。
 
 ## 2. 数据对象
 
@@ -36,7 +42,7 @@
 | `loan_*` | 借贷本金与还款 | 本金、利息、还款流水 |
 | `reimbursement_*` | 报销申请与到账 | 原支出、已到账 |
 
-金额全部 `Long` 分。数据库当前 schema v6，`app/schemas/` 保留 v1–v6 快照；未启用 destructive migration，结构变更必须写显式 `Migration` 并补迁移测试。
+金额全部 `Long` 分。数据库当前 schema v7，`core/database/schemas/` 保留 v1–v7 快照；未启用 destructive migration，结构变更必须写显式 `Migration` 并补迁移测试。
 
 ## 3. 账户余额
 
@@ -61,7 +67,7 @@
 
 ## 4. 交易写入流程
 
-`MochiRepository.insertEntryLocked`：
+`EntryRepository.addEntry`（经由 `:core:data` `AccountingCore` 事务链路）：
 
 1. 读取并校验主账户 / 对方账户。
 2. `AccountingRules.validate`：金额 > 0、转账两端不同、收入只能进资产账户、转账必须影响资产。
@@ -101,14 +107,12 @@
 
 ## 8. 页面与状态
 
-- 四个主 tab：首页、统计、资产、我的；全部账单、详情、记账、导入与各管理页是全屏二级页。
-- 返回由 `BackHandler` 关闭当前二级页；管理页内部路由各自持有返回栈。
-- 月度状态在 `MochiViewModel.month`，账本选择持久化到 `SharedPreferences`。
-- 统计的范围 / 视图 / 指标 / 图表类型保存在 `rememberSaveable`，切 tab 返回后仍在。
+- 四个主 tab：首页、统计、资产、我的；全部账单、详情、记账、导入与各管理页均由类型安全 Navigation Compose 路由驱动，各由独立 `@HiltViewModel` 管理状态。
+- 全局会话状态（当前账本、账期月份、三态主题、应用锁、显示风格）由 `:core:data` 的 `MochiSessionState` 与 `:core:datastore` 持久化协调；旧版 `mochi_prefs` 会在启动时通过 `LegacyPrefsMigrator` 无损迁移。
+- 统计的范围 / 视图 / 指标 / 图表类型保存在界面可恢复状态中，切 tab 返回后仍在。
 - 主题三态持久化；日期与金额显示偏好通过 `DisplayStyle` 全局显示层生效。
 
 ## 9. 已知缺口
 
 - 数据库层未声明 `ForeignKey`，完整性依赖事务、恢复后行数校验与只读数据体检（51 条关系不变量）。
 - 少数固定格式（导入时间、账户开账日）不跟随日期 / 金额显示偏好。
-- 账单"加载更多"是窗口查询扩量，未接 Paging3。

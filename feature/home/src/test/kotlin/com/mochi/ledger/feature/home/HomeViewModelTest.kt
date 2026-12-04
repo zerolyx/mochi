@@ -99,4 +99,37 @@ class HomeViewModelTest {
             collector.cancel()
         }
     }
+
+    /** 承接 PR #11（@chinokoyuki）`monthTotalsAggregateInsertedEntries`：本月收支与结余聚合。 */
+    @Test
+    fun monthTotalsAggregateExpenseIncomeAndNet() = runBlocking {
+        ledgerRepository.ensureSeed()
+        val ledger = ledgerRepository.ledgersNow().first()
+        sessionState.markReady(ledger.id)
+        val now = System.currentTimeMillis() - 60_000
+        entryRepository.addEntry(
+            NewEntry(ledgerId = ledger.id, type = EntryType.EXPENSE, amountMinor = 1_234, occurredAt = now),
+        )
+        entryRepository.addEntry(
+            NewEntry(ledgerId = ledger.id, type = EntryType.INCOME, amountMinor = 5_000, occurredAt = now),
+        )
+        val vm = HomeViewModel(
+            ledgerRepository = ledgerRepository,
+            accountRepository = accountRepository,
+            entryRepository = entryRepository,
+            planningRepository = planningRepository,
+            sessionState = sessionState,
+        )
+        val collector = launch(Dispatchers.Default) { vm.uiState.collect {} }
+        try {
+            val state = withTimeout(10_000) {
+                vm.uiState.first { it.ready && it.monthEntriesLoaded && it.monthEntries.size == 2 }
+            }
+            assertEquals(1_234L, state.totals.expenseMinor)
+            assertEquals(5_000L, state.totals.incomeMinor)
+            assertEquals(3_766L, state.totals.netMinor)
+        } finally {
+            collector.cancel()
+        }
+    }
 }
