@@ -3,23 +3,33 @@ package com.mochi.ledger
 import android.app.Application
 import androidx.annotation.VisibleForTesting
 import com.mochi.ledger.data.MochiDatabase
+import com.mochi.ledger.data.MochiPreferences
 import com.mochi.ledger.data.MochiRepository
 import com.mochi.ledger.notification.RecurringNotifications
 
 class MochiApplication : Application() {
-    private var db: MochiDatabase? = null
-    private var repo: MochiRepository? = null
+    @Volatile
+    private var appContainer: MochiContainer? = null
+
+    /** 数据库、仓储与偏好存储的唯一装配点。 */
+    val container: MochiContainer
+        get() = appContainer ?: synchronized(this) {
+            appContainer ?: MochiContainer(this).also { appContainer = it }
+        }
+
+    val database: MochiDatabase
+        get() = container.database
+
+    val repository: MochiRepository
+        get() = container.repository
+
+    val preferences: MochiPreferences
+        get() = container.preferences
 
     override fun onCreate() {
         super.onCreate()
         RecurringNotifications.ensureChannel(this)
     }
-
-    val database: MochiDatabase
-        get() = db ?: MochiDatabase.build(this).also { db = it }
-
-    val repository: MochiRepository
-        get() = repo ?: MochiRepository(database).also { repo = it }
 
     /**
      * Robolectric 在用例之间会回收 SQLite 连接；缓存实例会变成指向已关闭连接的壳。
@@ -27,8 +37,9 @@ class MochiApplication : Application() {
      */
     @VisibleForTesting
     fun resetDatabaseForTests() {
-        runCatching { db?.close() }
-        db = null
-        repo = null
+        synchronized(this) {
+            appContainer?.close()
+            appContainer = null
+        }
     }
 }

@@ -1,7 +1,6 @@
 package com.mochi.ledger.ui
 
 import android.app.Application
-import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,6 +12,8 @@ import com.mochi.ledger.data.CategoryEntity
 import com.mochi.ledger.data.EntryEntity
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.data.LedgerEntity
+import com.mochi.ledger.data.MochiDatabase
+import com.mochi.ledger.data.MochiPreferences
 import com.mochi.ledger.data.MochiRepository
 import com.mochi.ledger.data.TagEntity
 import com.mochi.ledger.data.UpcomingBill
@@ -125,16 +126,18 @@ data class LedgerOverviewStats(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MochiViewModel(application: Application) : AndroidViewModel(application) {
+class MochiViewModel @JvmOverloads constructor(
+    application: Application,
+    private val repo: MochiRepository = (application as MochiApplication).container.repository,
+    private val database: MochiDatabase = (application as MochiApplication).container.database,
+    private val prefs: MochiPreferences = (application as MochiApplication).container.preferences,
+) : AndroidViewModel(application) {
     /** 测试直接构造 ViewModel 时没有 ViewModelStore 负责清理；显式停止 Eagerly 收集。 */
     @VisibleForTesting
     fun stopForTest() {
         viewModelScope.cancel()
     }
 
-    private val database = (application as MochiApplication).database
-    private val repo = (application as MochiApplication).repository
-    private val prefs = application.getSharedPreferences("mochi_prefs", Context.MODE_PRIVATE)
     private val zone = ZoneId.systemDefault()
     // 单条有界缓存：内容严格相等才命中，避免切 Tab 后重复跑聚合；源查询仍会重新确认数据。
     private var lastStatsAnalysis: Pair<StatsAnalysisCacheKey, CachedStatsAnalysis>? = null
@@ -396,7 +399,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLedger(id: String) {
         _selectedLedgerId.value = id
-        prefs.edit().putString(KEY_SELECTED_LEDGER, id).apply()
+        prefs.putString(KEY_SELECTED_LEDGER, id)
     }
 
     fun createLedger(name: String, onDone: (Result<LedgerEntity>) -> Unit = {}) {
@@ -1168,7 +1171,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rememberLastAccount(accountId: String?) {
         if (accountId == null) return
-        prefs.edit().putString(KEY_LAST_ACCOUNT, accountId).apply()
+        prefs.putString(KEY_LAST_ACCOUNT, accountId)
     }
 
     suspend fun entry(id: String): EntryEntity? = repo.entry(id)
@@ -1332,25 +1335,25 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: Int) {
         _themeMode.value = mode
-        prefs.edit().putInt(KEY_THEME_MODE, mode).apply()
+        prefs.putInt(KEY_THEME_MODE, mode)
     }
 
     fun setShowDecimals(show: Boolean) {
         _showDecimals.value = show
         com.mochi.ledger.domain.DisplayStyle.showDecimals = show
-        prefs.edit().putBoolean(KEY_AMOUNT_DECIMALS, show).apply()
+        prefs.putBoolean(KEY_AMOUNT_DECIMALS, show)
     }
 
     fun setIsoDates(iso: Boolean) {
         _isoDates.value = iso
         com.mochi.ledger.domain.DisplayStyle.isoDates = iso
-        prefs.edit().putBoolean(KEY_ISO_DATES, iso).apply()
+        prefs.putBoolean(KEY_ISO_DATES, iso)
     }
 
     fun setMaskAmounts(mask: Boolean) {
         _maskAmounts.value = mask
         com.mochi.ledger.domain.DisplayStyle.maskAmounts = mask
-        prefs.edit().putBoolean(KEY_MASK_AMOUNTS, mask).apply()
+        prefs.putBoolean(KEY_MASK_AMOUNTS, mask)
     }
 
     fun setAppLock(enabled: Boolean) {
@@ -1358,7 +1361,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         // 关闭时视为本会话已放行；重新开启必须立刻回到锁定态，
         // 否则“关一次再开”会留下永久解锁的旁路。设置页保存 PIN 后会显式解锁本会话。
         _sessionUnlocked.value = !enabled
-        prefs.edit().putBoolean(KEY_APP_LOCK, enabled).apply()
+        prefs.putBoolean(KEY_APP_LOCK, enabled)
     }
 
     fun setMonthStartDay(day: Int) {
@@ -1367,7 +1370,7 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
         val today = LocalDate.now()
         val wasCurrent = _month.value == com.mochi.ledger.domain.BillingCycle.currentBillingMonth(today, oldStart)
         _monthStartDay.value = clamped
-        prefs.edit().putInt(KEY_MONTH_START_DAY, clamped).apply()
+        prefs.putInt(KEY_MONTH_START_DAY, clamped)
         if (wasCurrent) {
             _month.value = com.mochi.ledger.domain.BillingCycle.currentBillingMonth(today, clamped)
         }
@@ -1376,20 +1379,19 @@ class MochiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWeekStartMonday(monday: Boolean) {
         _weekStartMonday.value = monday
-        prefs.edit().putBoolean(KEY_WEEK_START_MONDAY, monday).apply()
+        prefs.putBoolean(KEY_WEEK_START_MONDAY, monday)
         invalidateStats()
     }
 
     fun setDefaultAccountId(accountId: String?) {
         _defaultAccountId.value = accountId
-        prefs.edit().apply {
-            if (accountId == null) remove(KEY_DEFAULT_ACCOUNT_ID) else putString(KEY_DEFAULT_ACCOUNT_ID, accountId)
-        }.apply()
+        // null 会移除设置项，和原 SharedPreferences 行为一致。
+        prefs.putString(KEY_DEFAULT_ACCOUNT_ID, accountId)
     }
 
     fun setContinuousEntry(enabled: Boolean) {
         _continuousEntry.value = enabled
-        prefs.edit().putBoolean(KEY_CONTINUOUS_ENTRY, enabled).apply()
+        prefs.putBoolean(KEY_CONTINUOUS_ENTRY, enabled)
     }
 
     /** 解锁只对当前进程生效；后台超时或进程重建后由 UI 重新要求 PIN。 */
