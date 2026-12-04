@@ -1,51 +1,26 @@
-# 变更记录
+# Changelog
 
-本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与[语义化版本](https://semver.org/lang/zh-CN/)。
+All notable engineering and user-facing changes to Mochi V3 will be documented in this file.
 
-## [未发布]
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-### 仓库与工程
+## [3.0.0] - Engineering Modernization & Open-Source Release Readiness
 
-- 接入 GitHub Actions Android CI、Tag 自动发版流水线与 Dependabot 依赖监控。
-- 升级中英双语仓库主页（`README.md` / `README.en.md`），支持浅色/深色自适应视觉封面、架构图与设计令牌展示，并补充 `CODE_OF_CONDUCT.md` 与 `docs/assets/social-preview.png`。
+### Added
+- **Multi-module Clean Architecture**: Split monolithic `:app` into 16 Gradle subprojects (`:app`, `:core:domain`, `:core:navigation`, `:core:designsystem`, `:core:datastore`, `:core:database`, `:core:data`, `:core:ui`, `:feature:home`, `:feature:entry`, `:feature:bills`, `:feature:stats`, `:feature:assets`, `:feature:import`, `:feature:manage`, `:benchmark`) governed by `build-logic` convention plugins.
+- **Hilt Dependency Injection & Scoped ViewModels**: Replaced manual container & monolithic `MochiViewModel` with `AppShellViewModel` and feature-scoped `@HiltViewModel`s, plus Hilt Worker support.
+- **Performance & Benchmarking**:
+  - Added `:benchmark` Macrobenchmark module and generated release Baseline Profile / Startup Profile (`app/src/release/generated/baselineProfiles/`).
+  - Configured Compose Compiler stability configuration (`config/compose/stability.conf`) and metrics reporting (`34 -> 1` unstable classes, `0` non-skippable composables).
+  - Added Room `PagingSource` + Paging3 integration for scalable bill history scrolling.
+- **Instrumented Golden-Path Tests**: Added `RoomMigrationInstrumentedTest`, `EntryFlowInstrumentedTest`, `EncryptedBackupInstrumentedTest`, and `WidgetPrivacyLockInstrumentedTest` under `app/src/androidTest`.
+- **Code Quality & Open-Source Documentation**: Enabled Ktlint formatting checks via `detekt-formatting`, enforced `lint { abortOnError = true; checkReleaseBuilds = true }` on `:app`, preserved bilingual flagship README & visual assets (`README.md`, `README.en.md`, `docs/assets/*`, `CODE_OF_CONDUCT.md`), added `CHANGELOG.md`, and documented reproducible builds in `docs/REPRODUCIBLE_BUILD.md`.
+- **ViewModel Test Contract Integration (PR #11)**: Ported and expanded constructor-injected ViewModel behavioral tests contributed by `@chinokoyuki` in PR #11 (`AppShellViewModelTest`, `MochiSessionStatePersistenceTest`, `HomeViewModelTest`, `EntryViewModelTest`) onto the Hilt + `:core:datastore` + scoped ViewModel architecture.
 
-### 计划
+### Changed
+- **Database Schema v7 & Split Repositories**: Migrated database layer into `:core:database` (Room 2.7.1, schema v7) and split domain persistence into cohesive repositories (`LedgerRepository`, `AccountRepository`, `EntryRepository`, `PlanningRepository`, `ImportRepository`, `HealthRepository`).
+- **Release Packaging Hardening**: Disabled `dependenciesInfo` and `vcsInfo` in `:app` release builds for deterministic F-Droid-style unsigned builds; hardened `.github/workflows/ci.yml` to check zero baselines, multi-module lint, tests, release build, `baseline.prof`, zero `INTERNET` permission, and `allowBackup="false"`.
 
-- 截图 OCR 与离线语音转写接入速记流程。
-- 账单分页改用 Paging3，优化 5 万条以上流水的首屏与滚动表现。
-- 平板双栏主从布局（列表与详情同屏）。
-- 官方微信 / 支付宝导出格式变体的真机样本验证。
-
-## [3.0.0] - 2026-11-30
-
-V3.0 为按任务书 S01–S18 **从零重建**的原生实现，包名独立为 `com.mochi.ledger.v3`，旧版可作为回滚点并存安装。
-
-### 新增
-
-- **记账**：支出 / 收入 / 转账三态一屏完成，整数分键盘与算式输入，二级分类、标签、模板、记账记忆、连续记账、草稿与回收站。
-- **一句话速记**：文字解析生成草稿再确认；截图 OCR 与语音尚未接入，界面明确标注。
-- **全部账单**：月份切换、搜索、类型 / 分类 / 账户 / 金额筛选、按日分组与小计、多选批量修正、日历视图、分批加载。
-- **导入**：微信支付与支付宝 CSV / XLSX 预览导入，表头识别、方向判定、疑似重复提示、逐行修正、批次撤销并保留审计记录。
-- **统计**：近 7 / 30 / 90 天、本月、上月、近半年、本年与自定义范围；趋势、分类、商户、日历多维分析，全部可下钻回明细。
-- **资产**：资产 / 负债分组、账户详情、账户间转账、信用卡账期与额度、余额盘点、归档保护。
-- **计划类**：月预算与分类额度、固定开销规则与通知、储蓄目标、借还款、报销。
-- **数据**：CSV 导出、整库 JSON 备份与恢复（校验和 + 事务回滚 + 可选密码加密）、自动本地备份、只读数据体检、旧版 v2 / v3 备份导入。
-- **界面**：暖纸 / 松墨 / 柔珊瑚的自有配色与衬线数字字阶，三态主题（跟随系统 / 柔光 / 深夜），宽屏侧栏布局。
-
-### 变更
-
-- 统一开屏、主导航、记账与管理子页的过渡动效，管理概览与部分查询移到后台线程。
-- 首页最近流水改为数据库窗口查询，不再观察整本账后截断。
-- 应用锁摘要升级为 PBKDF2-HMAC-SHA256，兼容并自动升级旧的 SHA-256 摘要；后台停留超时自动重锁。
-- Room schema 升至 v6，v1→v6 全量迁移纳入测试。
-
-### 修复
-
-- 修复日历单日批量选择与跨月账期的 CSV 导出范围。
-- 改进退款关联、关闭订单的入账条件与导入失败结果提示。
-- 修复设置页重复 `key` 导致的 `IllegalArgumentException` 崩溃。
-
-### 说明
-
-- 本版为调试签名预览，功能验收在 debug 包完成；release 包仅做签名与哈希校验。
-- 已披露的限制见 [功能与边界](docs/FEATURES.md#已知限制)。
+### Removed
+- Eliminated both `app/detekt-baseline.xml` and `core/data/detekt-baseline.xml` by refactoring legacy complexity hotspots, enabling `warningsAsErrors: true` globally across all 16 modules.
+- Removed deprecated test hooks (`stopForTest()`, `resetDatabaseForTests()`) and monolithic UI files superseded by feature modules.

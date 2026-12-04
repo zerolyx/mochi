@@ -726,6 +726,26 @@ class MochiRepositoryTest {
     }
 
     @Test
+    fun batchCategorySkipsSplitEntriesAndPreservesTheirShares() = runBlocking {
+        val source = "cat-food-lunch"
+        val target = "cat-food-dinner"
+        val splits = EntryMeta.encodeSplits(listOf(EntrySplit(source, 600), EntrySplit(target, 400)))
+        val splitId = repo.addEntry(expense(1000, categoryId = source).copy(splitsJson = splits))
+        val singleId = repo.addEntry(expense(2000, categoryId = source))
+        val original = repo.entry(splitId)!!
+
+        val result = repo.batchSetCategory(listOf(splitId, singleId), target)
+
+        assertEquals(1, result.changed)
+        assertEquals(1, result.skipped)
+        assertTrue(result.message.contains("1 笔拆分流水"))
+        val restored = repo.entry(splitId)!!
+        assertEquals(original, restored)
+        assertEquals(listOf(source to 600L, target to 400L), EntryMeta.categoryShares(restored))
+        assertEquals(listOf(target to 2000L), EntryMeta.categoryShares(repo.entry(singleId)!!))
+    }
+
+    @Test
     fun budgetAndRecurringAreIdempotent() = runBlocking {
         repo.setMonthlyBudget(ledgerId(), YearMonth.of(2026, 10), 100000)
         assertEquals(100000L, repo.monthlyBudget(ledgerId(), YearMonth.of(2026, 10))!!.totalMinor)
@@ -774,6 +794,33 @@ class MochiRepositoryTest {
         assertEquals(-30000L, balance("微信零钱"))
         repo.payLoan(loan.id, 10000, 500, account("微信零钱").id, at(10))
         assertEquals(-19500L, balance("微信零钱"))
+    }
+
+    @Test
+    fun borrowedInterestUsesFinanceCategoryAndRespectsArchivedCategory() = runBlocking {
+        val wallet = account("微信零钱")
+        val loan = repo.createLoan(
+            ledgerId = ledgerId(),
+            counterparty = "测试借款",
+            direction = "borrow",
+            principalMinor = 30000,
+            accountId = wallet.id,
+            occurredAt = at(5),
+        )
+        val financeCategoryId = "cat-finance-cost-interest"
+        repo.payLoan(loan.id, 10000, 500, wallet.id, at(10))
+        val firstPayment = repo.loanPayments(loan.id).single()
+        val interest = repo.entry(firstPayment.interestEntryId!!)!!
+        assertEquals(EntryType.EXPENSE, interest.type)
+        assertEquals(financeCategoryId, interest.categoryId)
+        assertEquals(19500L, balance("微信零钱"))
+
+        val category = db.categoryDao().byId(financeCategoryId)!!
+        db.categoryDao().update(category.copy(archived = true))
+        repo.payLoan(loan.id, 10000, 300, wallet.id, at(11))
+        val secondPayment = repo.loanPayments(loan.id).first { it.id != firstPayment.id }
+        assertEquals("cat-other-expense-other", repo.entry(secondPayment.interestEntryId!!)!!.categoryId)
+        assertEquals(9200L, balance("微信零钱"))
     }
 
     @Test
@@ -873,6 +920,50 @@ class MochiRepositoryTest {
         val cashMovements = repo.accountMovements(cash.id).filter { it.sourceEntryId == entryId }
         assertEquals(-7000L, bankMovements.single().deltaMinor)
         assertEquals(7100L, cashMovements.single().deltaMinor)
+
+        val fxEntry = repo.linkedEntries(entryId).single()
+        assertEquals(EntryType.INCOME, fxEntry.type)
+        assertEquals(100L, fxEntry.amountMinor)
+        assertFalse(fxEntry.affectsAssets)
+        assertEquals(EntrySource.TRANSFER_FEE, fxEntry.source)
+        assertEquals(100L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
+    }
+
+    @Test
+    fun crossCurrencyTransferLossAndAtomicTrashRestore() = runBlocking {
+        val bank = account("银行卡")
+        val cash = account("现金")
+        db.accountDao().update(bank.copy(currency = "USD"))
+        val entryId = repo.addTransfer(
+            ledgerId = ledgerId(),
+            fromAccountId = bank.id,
+            toAccountId = cash.id,
+            amountMinor = 7100,
+            occurredAt = at(5),
+            note = "换汇亏损",
+            feeMinor = 0,
+            counterAmountMinor = 7000,
+            counterOriginalAmountMinor = 7000,
+            counterRateMicros = 1_000_000,
+        )
+        val fxEntry = repo.linkedEntries(entryId).single()
+        assertEquals(EntryType.EXPENSE, fxEntry.type)
+        assertEquals(100L, fxEntry.amountMinor)
+        assertFalse(fxEntry.affectsAssets)
+        assertEquals(-100L, repo.netWorthNow())
+
+        val groupKey = repo.deleteEntry(entryId)!!
+        assertNull(repo.entry(entryId))
+        assertNull(repo.entry(fxEntry.id))
+        assertEquals(0L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
+
+        repo.restoreTrashGroup(groupKey)
+        assertNotNull(repo.entry(entryId))
+        assertNotNull(repo.entry(fxEntry.id))
+        assertEquals(-100L, repo.netWorthNow())
+        assertTrue(repo.invariantIssues().isEmpty())
     }
 
     @Test
@@ -892,23 +983,72 @@ class MochiRepositoryTest {
             categoryId = "cat-other-expense-other",
         )
         val plan = repo.installmentPlans(ledgerId()).single()
+        assertNotNull(plan.sourceEntryId)
         val first = repo.installmentItems(plan.id).first()
         repo.payInstallmentItem(plan.id, first.id)
         val secondCall = repo.payInstallmentItem(plan.id, first.id)
         assertEquals(first.id, repo.installmentItems(plan.id).first().id)
         val entries = db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE)
             .filter { it.merchant == "电脑分期" }
-        assertEquals(2, entries.size) // 1 transfer + 1 fee
+        assertEquals(3, entries.size) // 1 purchase expense + 1 transfer + 1 fee
+        assertEquals(800L, balance("信用卡"))
+        assertEquals(-500L, balance("银行卡"))
         // 重复调用不重复生成
-        assertEquals(2, db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE).filter { it.merchant == "电脑分期" }.size)
+        assertEquals(3, db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE).filter { it.merchant == "电脑分期" }.size)
         assertTrue(secondCall != null)
+        assertTrue(repo.invariantIssues().isEmpty())
     }
 
+    @Test
+    fun statementInstallmentSkipsPurchaseLegAndAutoPaySurfacesFailures() = runBlocking {
+        val bank = account("银行卡")
+        val card = account("信用卡")
+        repo.createInstallmentPlan(
+            ledgerId = ledgerId(),
+            mode = "statement",
+            title = "账单分期",
+            totalMinor = 900,
+            periods = 3,
+            feeMinor = 0,
+            startDate = at(20),
+            accountId = bank.id,
+            creditAccountId = card.id,
+        )
+        val stmtPlan = repo.installmentPlans(ledgerId()).single { it.title == "账单分期" }
+        assertNull(stmtPlan.sourceEntryId)
+        val first = repo.installmentItems(stmtPlan.id).first()
+        repo.payInstallmentItem(stmtPlan.id, first.id)
+        val stmtEntries = db.entryDao().between(listOf(ledgerId()), 0, Long.MAX_VALUE)
+            .filter { it.merchant == "账单分期" }
+        assertEquals(1, stmtEntries.size)
+
+        val lateBank = repo.createAccount(
+            name = "定期账户",
+            type = AccountType.ASSET,
+            subtype = AccountType.BANK,
+            openingBalanceMinor = 5_000L,
+            openingDate = at(15),
+        )
+        repo.createInstallmentPlan(
+            ledgerId = ledgerId(),
+            mode = "statement",
+            title = "失败分期",
+            totalMinor = 600,
+            periods = 2,
+            feeMinor = 0,
+            startDate = at(2),
+            accountId = lateBank.id,
+            creditAccountId = card.id,
+        )
+        val autoResult = repo.autoPayDueInstallments(today)
+        assertTrue(autoResult.failures.any { it.planTitle == "失败分期" && it.reason.contains("开账日") })
+        assertTrue(repo.recentOperations().any { it.kind == "installment_error" && it.detail.contains("失败分期") })
+    }
 
     @Test
     fun recentEntriesFlowIsBoundedToFiveAndNewestFirst() = runBlocking {
         repeat(7) { index ->
-            repo.addEntry(expense(amount = 1_000L + index, day = index + 1, note = "n"+ (index + 1)))
+            repo.addEntry(expense(amount = 1_000L + index, day = index + 1, note = "n" + (index + 1)))
         }
         val recent = repo.observeRecentEntries(listOf(ledgerId()), 5).first()
         assertEquals(5, recent.size)
@@ -985,6 +1125,48 @@ class MochiRepositoryTest {
         assertEquals(1, restored.size)
         val refunds = db.entryDao().linkedTo(originalId).filter { it.type == EntryType.REFUND }
         assertEquals(1, refunds.size)
+        assertTrue(repo.trashEntries().isEmpty())
+    }
+
+    @Test
+    fun trashRestoreRejectsFundingAccountWithLaterNonzeroOpeningAndRollsBack() = runBlocking {
+        val first = account("微信零钱")
+        val second = account("银行卡")
+        val payments = EntryMeta.encodePayments(listOf(EntryPayment(first.id, 600), EntryPayment(second.id, 400)))
+        val entryId = repo.addEntry(expense(1000, first.name).copy(paymentsJson = payments))
+        repo.deleteEntry(entryId)
+        val trash = repo.trashEntries().single()
+        val laterOpening = dayStartOf(at(20))
+        db.accountDao().update(first.copy(openingDate = laterOpening))
+        db.accountDao().update(second.copy(openingDate = laterOpening, openingBalanceMinor = 5000))
+
+        val result = runCatching { repo.restoreTrash(trash.id) }
+
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("开账日是"))
+        assertNull(repo.entry(entryId))
+        assertEquals(trash.id, repo.trashEntries().single().id)
+        assertEquals(laterOpening, repo.account(first.id)!!.account.openingDate)
+        assertEquals(0L, repo.account(first.id)!!.balanceMinor)
+        assertEquals(5000L, repo.account(second.id)!!.balanceMinor)
+        assertTrue(repo.accountMovements(first.id).isEmpty())
+        assertTrue(repo.accountMovements(second.id).isEmpty())
+    }
+
+    @Test
+    fun trashRestoreMovesZeroBalanceOpeningBackAndRestoresMovement() = runBlocking {
+        val wallet = account("微信零钱")
+        val draft = expense(1000, wallet.name)
+        val entryId = repo.addEntry(draft)
+        repo.deleteEntry(entryId)
+        val trash = repo.trashEntries().single()
+        db.accountDao().update(wallet.copy(openingDate = dayStartOf(at(20))))
+
+        assertEquals(entryId, repo.restoreTrash(trash.id))
+
+        val account = repo.account(wallet.id)!!
+        assertEquals(dayStartOf(draft.occurredAt), account.account.openingDate)
+        assertEquals(-1000L, account.balanceMinor)
+        assertEquals(entryId, repo.accountMovements(wallet.id).single().sourceEntryId)
         assertTrue(repo.trashEntries().isEmpty())
     }
 
@@ -1092,6 +1274,7 @@ class MochiRepositoryTest {
 
         assertEquals(1, outcome.changed)
         assertEquals(0, outcome.skipped)
+        assertEquals(listOf(repo.trashEntries().single().groupKey), outcome.groupKeys)
         // 批量删除与单笔删除口径一致：进回收站，附件一起保留，随时可以整组恢复。
         assertEquals(null, db.entryDao().byId(entryId))
         assertEquals(1, repo.trashEntries().size)
@@ -1106,6 +1289,35 @@ class MochiRepositoryTest {
         assertEquals(1, repo.attachments(entryId).size)
         assertTrue(repo.trashEntries().isEmpty())
         assertTrue(repo.invariantIssues().isEmpty())
+    }
+
+    @Test
+    fun deleteEntryReturnsGroupKeyAndRestoreTrashGroupRevivesWholeGroup() = runBlocking {
+        val original = repo.addEntry(expense(5_000, "微信零钱"))
+        val refund = repo.addEntry(
+            expense(2_000, "微信零钱").copy(type = EntryType.REFUND, linkedEntryId = original),
+        )
+        val balanceBefore = balance("微信零钱")
+
+        val groupKey = repo.deleteEntry(original)
+
+        assertNotNull(groupKey)
+        assertEquals(2, repo.trashEntries().size)
+        assertTrue(repo.trashEntries().all { it.groupKey == groupKey })
+        assertEquals(balanceBefore + 3_000, balance("微信零钱"))
+
+        repo.restoreTrashGroup(groupKey!!)
+        assertNotNull(db.entryDao().byId(original))
+        assertNotNull(db.entryDao().byId(refund))
+        assertEquals(balanceBefore, balance("微信零钱"))
+        assertTrue(repo.trashEntries().isEmpty())
+        assertTrue(repo.invariantIssues().isEmpty())
+    }
+
+    @Test
+    fun deleteEntryReturnsNullWhenEntryMissing() = runBlocking {
+        assertNull(repo.deleteEntry("entry-does-not-exist"))
+        assertTrue(repo.trashEntries().isEmpty())
     }
 
     @Test
@@ -1503,6 +1715,29 @@ class MochiRepositoryTest {
         assertEquals(50_000L, series[1].second)
         assertEquals(38_000L, series[2].second)
         assertEquals(38_000L, series[3].second)
+    }
+
+    @Test
+    fun netWorthUsesBackdatedOpeningBalancesAndExcludesPreOpeningMovements() = runBlocking {
+        val localZone = ZoneId.systemDefault()
+        val opening = today.minusDays(2).atStartOfDay(localZone).toInstant().toEpochMilli()
+        val created = today.atStartOfDay(localZone).toInstant().toEpochMilli()
+        val cash = repo.createAccount("后建现金账户", AccountType.ASSET, AccountType.CASH, 50_000, opening, created)
+        repo.createAccount("后建信用卡", AccountType.LIABILITY, AccountType.CREDIT, 12_000, opening, created)
+        db.accountDao().insertMovement(AccountMovementEntity(
+            id = "legacy-before-opening",
+            accountId = cash.id,
+            deltaMinor = 1000,
+            kind = "adjustment",
+            reason = "旧版调整",
+            occurredAt = opening - 1,
+            createdAt = created,
+        ))
+
+        assertEquals(0L, repo.netWorthAt(opening))
+        assertEquals(38_000L, repo.netWorthAt(opening + 1))
+        assertEquals(listOf(0L, 38_000L, 38_000L, 38_000L), repo.netWorthHistory(4, today).map { it.second })
+        assertEquals(listOf(50_000L, 50_000L), repo.dailyBalances(cash.id, 2, today).map { it.second })
     }
 
     @Test

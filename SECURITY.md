@@ -1,29 +1,19 @@
-# 安全说明
+# Security Model & Policy
 
-Mochi 是一款**离线**记账应用：`AndroidManifest.xml` 里没有 `INTERNET` 权限，账本、导入文件与备份都在本机处理，不存在服务端，也没有账号体系。
+## Local-First Architecture
 
-## 报告问题
+Mochi is designed as a strictly offline, local-first personal finance application:
 
-- 请使用 GitHub 的 [私密漏洞报告](https://github.com/zerolyx/mochi/security/advisories/new)。
-- 不要在公开 issue、PR 或讨论区贴出真实账单、备份文件、密钥或设备日志中的个人数据。
-- 收到报告后我会先复现并确认影响范围，再决定修复与披露节奏；确认修复前请不要公开细节。
+- **Zero Network Permissions**: `AndroidManifest.xml` declares no `INTERNET` permission. Ledger data cannot leave your device over the network from within the app.
+- **No Cloud Backup Bypass**: `android:allowBackup="false"` is enforced in the manifest to prevent unencrypted OS cloud backup extraction.
 
-## 关注范围
+## Storage & Encryption Boundaries
 
-| 类别 | 说明 |
-| :--- | :--- |
-| 数据正确性 | 金额计算、账户方向、退款上限、导入不污染资产：错误的口径等同数据损坏 |
-| 本地数据保护 | 备份文件加密（PBKDF2 + AES-GCM）、应用锁、截图遮罩、回收站与删除保护 |
-| 文件解析 | CSV / XLSX 与备份 JSON 的解析健壮性，异常输入不应导致崩溃或越权写入 |
-| 依赖与构建 | 第三方依赖漏洞、签名与构建产物完整性 |
+- **Primary Database (`mochi_local.db`)**: Stored in Android's private app sandbox, protected at rest by Android File-Based Encryption (FBE) when your device lock screen is enabled.
+- **Automatic Local Backups**: Periodic local backups created by `LocalBackupWorker` inside `filesDir/backups/` are encrypted by default with AES-GCM using a device-bound key protected by `AndroidKeyStore`. Because this key is bound to the current device installation, use **manual password-encrypted export** when migrating to another device or reinstalling the app.
+- **Manual & External Backups**: Manual backups support user-supplied passphrases derived via `PBKDF2WithHmacSHA256` (120,000 iterations) + `AES/GCM/NoPadding`. Exporting without a passphrase produces plaintext JSON and displays an explicit warning.
+- **App Lock PIN**: Stored as a per-PIN salted `PBKDF2WithHmacSHA256` digest (120,000 iterations). Minimum PIN length is 6 digits for new setups, with persistent exponential backoff lockout on repeated failed attempts.
 
-## 已知且已披露的风险
+## Reporting a Vulnerability
 
-- 备份**留空密码时导出明文 JSON**，界面已有风险提示；请自行加密后保管。
-- 备份恢复会**替换整库**，操作前请先导出当前账本。
-- 数据库层未声明 `ForeignKey`，完整性依赖事务、恢复后行数校验与只读数据体检。
-
-## 不会做的事
-
-- 不上传账本、不接入统计 SDK、不请求网络权限。
-- 不在仓库中保存签名文件、口令或真实账单样本；`.gitignore` 已排除 `keystore.properties`、`release-keystore/`、`*.jks`、`*.apk`、`*.db`、`*.csv` 等。
+Please open a private security advisory on the repository host rather than disclosing exploits in public issues. Include reproduction steps, affected versions, and potential impact.

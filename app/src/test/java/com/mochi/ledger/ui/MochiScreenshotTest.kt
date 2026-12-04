@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
@@ -21,9 +20,11 @@ import com.mochi.ledger.MainActivity
 import com.mochi.ledger.MochiApplication
 import com.mochi.ledger.data.EntryType
 import com.mochi.ledger.domain.NewEntry
+import com.mochi.ledger.test.ScreenshotTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runner.RunWith
@@ -34,9 +35,10 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 
+@Category(ScreenshotTest::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w393dp-h852dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "zh-rCN-w393dp-h852dp-xxhdpi")
 class MochiScreenshotTest {
     @get:Rule(order = 0)
     val databaseReset = object : TestRule {
@@ -44,12 +46,11 @@ class MochiScreenshotTest {
             object : Statement() {
                 override fun evaluate() {
                     val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-                    app.resetDatabaseForTests()
-                    app.getSharedPreferences("mochi_prefs", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+                    resetMochiForTest(app, clearPrefs = true)
                     try {
                         base.evaluate()
                     } finally {
-                        app.resetDatabaseForTests()
+                        resetMochiForTest(app)
                     }
                 }
             }
@@ -127,6 +128,13 @@ class MochiScreenshotTest {
     fun captureHomeStatsAssetsAndEntry() {
         seedDemoData()
         waitForSplash()
+        captureHomeStatsAndAssets()
+        captureMeSettingsAndBills()
+        captureImportAndEntryFlow()
+        captureRecurringAndDarkTheme()
+    }
+
+    private fun captureHomeStatsAndAssets() {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
@@ -172,6 +180,9 @@ class MochiScreenshotTest {
         }
         Thread.sleep(200)
         draw("02_assets.png")
+    }
+
+    private fun captureMeSettingsAndBills() {
         rule.onNodeWithTag("tab_me").performClick()
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("财务工具").fetchSemanticsNodes().isNotEmpty()
@@ -196,10 +207,48 @@ class MochiScreenshotTest {
         }
         Thread.sleep(250)
         draw("06_bills.png")
+        // 删除撤销安全网：走真实批量删除路径，pill 挂顶层与 FAB 不重叠，撤销后整组还原。
+        val app = ApplicationProvider.getApplicationContext<MochiApplication>()
+        val entriesBefore = runBlocking {
+            val repo = app.repository
+            repo.entriesForMonth(repo.ledgersNow().first().id, java.time.YearMonth.now()).map { it.id }
+        }
+        rule.onNodeWithText("选择").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("全选已加载").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("全选已加载").performClick()
+        rule.onNodeWithText("删除").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("移入回收站").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("移入回收站").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithTag("trash_undo_banner").fetchSemanticsNodes().isNotEmpty()
+        }
+        Thread.sleep(250)
+        check(entriesBefore.isNotEmpty()) { "Expected seeded entries for batch deletion" }
+        runBlocking {
+            val repo = app.repository
+            entriesBefore.forEach { id -> check(repo.entry(id) == null) { "Entry $id is still visible after deletion" } }
+        }
+        draw("06b_bills_trash_undo.png")
+        rule.onNodeWithTag("trash_undo_banner_undo").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithTag("trash_undo_banner").fetchSemanticsNodes().isEmpty()
+        }
+        runBlocking {
+            val repo = app.repository
+            entriesBefore.forEach { id -> checkNotNull(repo.entry(id)) { "撤销后 $id 应已还原" } }
+            check(repo.trashEntries().isEmpty()) { "撤销后回收站应清空" }
+        }
         rule.onNodeWithContentDescription("返回").performClick()
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun captureImportAndEntryFlow() {
         rule.onAllNodesWithContentDescription("更多")[0].assertExists()
         rule.onAllNodesWithContentDescription("更多")[0].performClick()
         rule.onAllNodesWithText("导入账单")[0].performClick()
@@ -257,6 +306,9 @@ class MochiScreenshotTest {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun captureRecurringAndDarkTheme() {
         rule.onNodeWithTag("tab_me").performClick()
         rule.onNodeWithTag("management_modules").performScrollToNode(hasText("固定开销"))
         rule.waitUntil(10_000) {

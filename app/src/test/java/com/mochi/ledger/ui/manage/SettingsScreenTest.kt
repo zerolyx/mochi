@@ -8,7 +8,14 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mochi.ledger.MochiApplication
-import com.mochi.ledger.ui.MochiViewModel
+import com.mochi.ledger.data.AccountRepository
+import com.mochi.ledger.data.AccountingCore
+import com.mochi.ledger.data.EntryRepository
+import com.mochi.ledger.data.HealthRepository
+import com.mochi.ledger.data.LedgerRepository
+import com.mochi.ledger.feature.manage.DataAndSettingsViewModel
+import com.mochi.ledger.feature.manage.SettingsScreen
+import com.mochi.ledger.ui.resetMochiForTest
 import com.mochi.ledger.ui.theme.MochiTheme
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w800dp-h1280dp")
+@Config(sdk = [35], qualifiers = "zh-rCN-w800dp-h1280dp")
 class SettingsScreenTest {
     @get:Rule
     val rule = createComposeRule()
@@ -30,11 +37,23 @@ class SettingsScreenTest {
     @Test
     fun settingsScreenComposesEverySectionWithoutDuplicateLazyKeys() {
         val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-        val vm = MochiViewModel(app)
+        resetMochiForTest(app, clearPrefs = true)
+        val db = app.database
+        val core = AccountingCore(db)
+        val vm = DataAndSettingsViewModel(
+            appContext = app,
+            databaseHolder = app.databaseHolder,
+            preferencesDataSource = app.preferencesDataSource,
+            ledgerRepo = LedgerRepository(db, core),
+            accountRepo = AccountRepository(db, core),
+            entryRepo = EntryRepository(db, core),
+            healthRepo = HealthRepository(db),
+            sessionState = app.sessionState,
+        )
         try {
             rule.setContent {
                 MochiTheme(darkTheme = false) {
-                    SettingsScreen(vm) {}
+                    SettingsScreen(onBack = {}, vm = vm)
                 }
             }
             rule.waitForIdle()
@@ -44,7 +63,7 @@ class SettingsScreenTest {
             rule.onNode(hasScrollAction()).performScrollToNode(hasText("关于 Mochi"))
             rule.onNodeWithText("关于 Mochi").assertExists()
         } finally {
-            vm.stopForTest()
+            resetMochiForTest(app)
         }
     }
 }

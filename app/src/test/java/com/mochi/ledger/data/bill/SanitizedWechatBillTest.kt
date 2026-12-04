@@ -10,7 +10,6 @@ import com.mochi.ledger.data.MochiRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,11 +24,10 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SanitizedWechatBillTest {
-    private fun bytes(): ByteArray {
-        val fixture = javaClass.getResourceAsStream("/sanitized_wechat_bill.xlsx")
-        assumeNotNull(fixture)
-        return checkNotNull(fixture).use { it.readBytes() }
-    }
+    private fun bytes(): ByteArray =
+        checkNotNull(javaClass.getResourceAsStream("/sanitized_wechat_bill.xlsx")) {
+            "缺少 sanitized_wechat_bill.xlsx"
+        }.use { it.readBytes() }
 
     @Test
     fun parsesRealWechatLayoutWithoutMisclassifyingQrPayments() {

@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "zh-rCN-w411dp-h891dp-xxhdpi")
 class MochiAppSmokeTest {
     /**
      * 必须在 Activity 创建之前重置缓存，否则 Robolectric 回收连接后会留下指向已关闭库的壳。
@@ -37,11 +37,11 @@ class MochiAppSmokeTest {
             object : Statement() {
                 override fun evaluate() {
                     val app = ApplicationProvider.getApplicationContext<MochiApplication>()
-                    app.resetDatabaseForTests()
+                    resetMochiForTest(app)
                     try {
                         base.evaluate()
                     } finally {
-                        app.resetDatabaseForTests()
+                        resetMochiForTest(app)
                     }
                 }
             }
@@ -148,6 +148,35 @@ class MochiAppSmokeTest {
         rule.onNodeWithContentDescription("返回").performClick()
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText("本月支出").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 记账覆盖层打开时反馈仍可达：snackbar 挂顶层，不被覆盖层遮住。
+        rule.onNodeWithTag("nav_add_entry").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("确定").fetchSemanticsNodes().isNotEmpty()
+        }
+        runBlocking {
+            val ledger = app.repository.ledgersNow().first()
+            app.repository.addEntry(
+                NewEntry(
+                    ledgerId = ledger.id,
+                    type = EntryType.EXPENSE,
+                    amountMinor = 900,
+                    categoryId = "cat-food-lunch",
+                    occurredAt = System.currentTimeMillis(),
+                    merchant = "覆盖层反馈验证",
+                ),
+            )
+            app.sessionState.invalidateStats()
+            app.sessionState.notifyDataMutated()
+            app.sessionState.emitMessage("已记")
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("已记").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("已记").assertExists()
+        check(rule.onAllNodesWithText("确定").fetchSemanticsNodes().isNotEmpty()) {
+            "snackbar 出现时记账覆盖层应仍打开"
         }
     }
 }

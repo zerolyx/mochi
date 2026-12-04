@@ -1,41 +1,43 @@
-# 参与开发
+# Contributing to Mochi V3
 
-感谢愿意一起把账记清楚。这个项目的取舍很明确：**宁可少一个功能，不放过一个算错的口径**。
+感谢关注与贡献！请在提交 PR 前确保遵守项目的离线隐私约束与工程质量门禁。
 
-## 开始之前
+## 代码结构与约定
 
-1. 读 [架构说明](docs/ARCHITECTURE.md)，尤其是账户方向矩阵与统计口径。
-2. 按 [开发指南](docs/DEVELOPMENT.md) 配好 JDK 17 与 Android SDK 35，确保 `./gradlew :app:testDebugUnitTest` 全绿。
-3. 改动涉及财务逻辑时，先写测试再改实现。
+- **多模块边界**：特性 UI 与 `@HiltViewModel` 应放在对应的 `:feature:*` 模块，领域纯逻辑放在 `:core:domain` 或 `:core:data`，数据库实体/DAO 与迁移放在 `:core:database`，避免将业务逻辑写回 `:app` 壳层。
+- **Convention Plugins**：新模块优先使用 `build-logic/convention` 中的 `mochi.jvm.library`、`mochi.android.library`、`mochi.android.compose`、`mochi.android.hilt`、`mochi.android.feature`。
+- **零网络权限红线**：严禁向 Manifest、依赖或任何模块引入 `android.permission.INTERNET` 或远程遥测 SDK；`android:allowBackup="false"` 不可放宽。
+- **财务不变量**：导入交易仅写入 `entry`、`import_batch`、`import_row`（`affectsAssets = false`），不得直接修改 `account_movement` 资产流水；涉及账户资金变化须经 `AccountingRules` 统一校验。
 
-## 硬性约束
+## 必须通过的质量门禁
 
-| 约束 | 说明 |
-| :--- | :--- |
-| 金额只用整数分 | 全链路 `Long` 存分，禁止用 `Double` / `Float` 参与金额运算与累加 |
-| 导入永不改资产 | `source=import` 的写入 `affectsAssets` 必须为 `false`，不得写 `account_movement` |
-| 统计只读流水 | 转账、借贷本金、报销到账不计入普通收支，符合统计范围的关联退款冲减原支出。图表合计应与明细一致。 |
-| 迁移必须显式 | 数据库结构变更要写 Migration 并提交 `app/schemas` 快照，禁止 destructive migration |
-| 不发假功能 | 未实现的入口要么不出现，要么明确标注"未接入"，不放点了没反应的按钮 |
-| 不带敏感数据 | 不提交签名、口令、真实账单、真实备份或设备日志 |
+1. **零 Detekt 基线与 Ktlint 格式化**
+   ```bash
+   ./gradlew detekt
+   ```
+   仓库严禁重新引入 `*detekt-baseline*` 文件；`config/detekt/detekt.yml` 已启用 `warningsAsErrors: true` 与 `detekt-formatting`。
 
-## 提交规范
+2. **全模块单元测试与 Lint**
+   ```bash
+   ./gradlew :core:domain:test testDebugUnitTest lintDebug
+   ```
 
-- 提交信息用 `type: 摘要`，`type` 取 `feat` / `fix` / `refactor` / `docs` / `test` / `chore`。
-- 一个提交只做一件事；口径调整与 UI 调整不要混在一起。
-- 涉及行为变化的提交，请在描述里写清"改前 / 改后 / 怎么验证"。
+3. **Robolectric 截图测试**（修改 UI、主题、图标或排版时必填）
+   ```bash
+   ./gradlew :app:testDebugUnitTest -PonlyScreenshots=true
+   ```
 
-## 合并前自查
+4. **Instrumented 测试与 R8 Release 验证**（修改数据库迁移、记账/备份核心链路或混淆规则时推荐运行）
+   ```bash
+   ./gradlew :app:compileDebugAndroidTestKotlin :app:assembleRelease :benchmark:assembleBenchmarkRelease
+   # 连接模拟器或真机后执行：
+   ./gradlew :app:connectedDebugAndroidTest
+   ```
 
-- [ ] `./gradlew :app:testDebugUnitTest` 通过
-- [ ] `./gradlew :app:lintDebug` 无新增告警
-- [ ] 新增/修改的财务逻辑有对应测试
-- [ ] 数据库结构变化附 Migration 与 schema 快照
-- [ ] 截图或界面变化同步更新 `docs/SCREENSHOTS.md` 相关说明
-- [ ] 没有把本地路径、密钥、真实账本带进提交
+5. **Database Schema 修改**
+   若修改 `core/database` 中的 `@Entity` 或 `MochiDatabase` 版本号，请导出并提交对应的 `core/database/schemas/<version>.json`，同步补充 `MochiMigrations` 与迁移测试。
 
-## 提 issue
+## 提交与文档同步
 
-- 记账口径类问题请给出**最小复现步骤 + 期望值 + 实际值**（金额、账户类型、操作顺序）。
-- 导入解析问题请附**脱敏后的样本表头与几行数据**，不要贴完整账单。
-- 界面问题请附截图与设备型号、系统版本、字体缩放比例。
+- 请勿提交本机 `keystore.properties`、`*.jks`/`*.keystore` 或 `Mochi-secrets` 外部目录内容。
+- 如变更影响了 Release 构建参数、权限清单或公共工具链版本，请同步更新 [docs/REPRODUCIBLE_BUILD.md](docs/REPRODUCIBLE_BUILD.md) 与 [CHANGELOG.md](CHANGELOG.md)。

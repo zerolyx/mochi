@@ -18,11 +18,12 @@
 
 <!-- 测试命令、手工步骤、截图前后对比 -->
 
-- [ ] `./gradlew :app:testDebugUnitTest` 通过
-- [ ] `./gradlew :app:lintDebug` 无新增告警
+- [ ] `./gradlew detekt` 通过（零 Detekt baseline，包含 `detekt-formatting`）
+- [ ] `./gradlew :core:domain:test testDebugUnitTest lintDebug` 通过
+- [ ] 涉及 UI 改动时已通过 `./gradlew :app:testDebugUnitTest -PonlyScreenshots=true`
 - [ ] GitHub Actions `Android CI` 检查通过
 - [ ] 新增或修改的财务逻辑有对应测试
-- [ ] 数据库结构变更附 Migration 与 `app/schemas` 快照
+- [ ] 数据库结构变更附 Migration 与 `core/database/schemas` 快照
 - [ ] 没有提交签名、口令、真实账单或本机路径
 
 ## 已知遗留

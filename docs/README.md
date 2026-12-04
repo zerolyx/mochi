@@ -10,7 +10,8 @@
 ## 开发与协作
 
 - [开发指南](DEVELOPMENT.md) · Android SDK、Gradle 构建、镜像选项、CI 与测试
-- [架构说明](ARCHITECTURE.md) · 数据结构、统计口径与写入过程
+- [架构说明](ARCHITECTURE.md) · 16 模块分层、数据结构、统计口径与写入过程
+- [可复现构建](REPRODUCIBLE_BUILD.md) · F-Droid 无签名确定性构建与 SHA-256 校验
 - [提交代码](../CONTRIBUTING.md) · 提交规范、财务测试与隐私要求
 - [行为准则](../CODE_OF_CONDUCT.md) · 社区互动规范（Contributor Covenant v2.1）
 - [安全报告](../SECURITY.md) · 私密报告入口和数据保护说明

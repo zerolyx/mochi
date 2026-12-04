@@ -1,3 +1,18 @@
-* text=auto
-/gradlew text eol=lf
-/gradlew.bat text eol=crlf
+* text=auto eol=lf
+
+*.bat text eol=crlf
+gradlew text eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.otf binary
+*.ttf binary
+*.xlsx binary
+*.jar binary
+*.db binary
+*.apk binary
+*.jks binary
+*.keystore binary
+*.pdf binary
+*.zip binary

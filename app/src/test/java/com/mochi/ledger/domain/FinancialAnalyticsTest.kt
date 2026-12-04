@@ -8,7 +8,6 @@ import com.mochi.ledger.data.EntrySource
 import com.mochi.ledger.data.EntryType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -136,9 +135,9 @@ class FinancialAnalyticsTest {
     @Test
     fun expenseStructureSeparatesFixedAndDiscretionaryAfterRefunds() {
         val t = LocalDate.of(2026, 11, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val rent = EntryEntity("e1", "l1", EntryType.EXPENSE, 200_000, "cat-home-rent", "acc-wx", null, t, true, "房东", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)
-        val cloud = EntryEntity("e2", "l1", EntryType.EXPENSE, 5_000, "cat-sub-cloud", "acc-card", null, t, true, "iCloud", "", EntrySource.RECURRING, createdAt = t, updatedAt = t)
-        val lunch = EntryEntity("e3", "l1", EntryType.EXPENSE, 4_000, "cat-food-lunch", "acc-wx", null, t, true, "小馆", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)
+        val rent = entryRow("e1", 200_000, "cat-home-rent", "acc-wx", t, true, "房东")
+        val cloud = entryRow("e2", 5_000, "cat-sub-cloud", "acc-card", t, true, "iCloud", source = EntrySource.RECURRING)
+        val lunch = entryRow("e3", 4_000, "cat-food-lunch", "acc-wx", t, true, "小馆")
 
         val structure = FinancialAnalytics.computeExpenseStructure(
             entries = listOf(rent, cloud, lunch),
@@ -152,10 +151,59 @@ class FinancialAnalyticsTest {
         assertEquals(1, structure.discretionaryCount)
     }
 
+    private fun entryRow(
+        id: String,
+        amountMinor: Long,
+        categoryId: String,
+        accountId: String,
+        occurredAt: Long,
+        timeKnown: Boolean,
+        merchant: String,
+        note: String = "",
+        type: String = EntryType.EXPENSE,
+        source: String = EntrySource.MANUAL,
+        affectsAssets: Boolean = true,
+    ) = EntryEntity(
+        id = id,
+        ledgerId = "l1",
+        type = type,
+        amountMinor = amountMinor,
+        categoryId = categoryId,
+        primaryAccountId = accountId,
+        counterAccountId = null,
+        occurredAt = occurredAt,
+        timeKnown = timeKnown,
+        merchant = merchant,
+        note = note,
+        source = source,
+        createdAt = occurredAt,
+        updatedAt = occurredAt,
+        affectsAssets = affectsAssets,
+    )
+
+    private fun incomeRow(
+        id: String,
+        amountMinor: Long,
+        categoryId: String,
+        occurredAt: Long,
+        merchant: String,
+        source: String = EntrySource.MANUAL,
+    ) = entryRow(
+        id = id,
+        amountMinor = amountMinor,
+        categoryId = categoryId,
+        accountId = "acc-wx",
+        occurredAt = occurredAt,
+        timeKnown = true,
+        merchant = merchant,
+        type = EntryType.INCOME,
+        source = source,
+    )
+
     @Test
     fun subcategorySlicesAndVariancesComputeAccurately() {
         val t = LocalDate.of(2026, 11, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val lunch = EntryEntity("e1", "l1", EntryType.EXPENSE, 3_600, "cat-food-lunch", "acc-wx", null, t, true, "小馆", "", EntrySource.MANUAL, createdAt = t, updatedAt = t)
+        val lunch = entryRow("e1", 3_600, "cat-food-lunch", "acc-wx", t, true, "小馆")
         val subs = FinancialAnalytics.buildSubcategorySlices(listOf(lunch), emptyMap(), categories, isIncome = false)
 
         assertEquals(1, subs.size)
@@ -204,10 +252,10 @@ class FinancialAnalyticsTest {
         val night = LocalDate.of(2026, 3, 12).atTime(23, 10).atZone(zone).toInstant().toEpochMilli()
         val rentTime = LocalDate.of(2026, 3, 1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
 
-        val e1 = EntryEntity("t1", "l1", EntryType.EXPENSE, 1_200, "cat-food-lunch", "acc-wx", null, morning, true, "早餐店", "", EntrySource.MANUAL, createdAt = morning, updatedAt = morning)
-        val e2 = EntryEntity("t2", "l1", EntryType.EXPENSE, 4_500, "cat-food-lunch", "acc-wx", null, noon, true, "快餐", "", EntrySource.MANUAL, createdAt = noon, updatedAt = noon)
-        val e3 = EntryEntity("t3", "l1", EntryType.EXPENSE, 18_000, "cat-food-lunch", "acc-card", null, night, true, "夜宵", "", EntrySource.MANUAL, createdAt = night, updatedAt = night)
-        val e4 = EntryEntity("t4", "l1", EntryType.EXPENSE, 200_000, "cat-home-rent", "acc-wx", null, rentTime, false, "房东", "", EntrySource.MANUAL, createdAt = rentTime, updatedAt = rentTime)
+        val e1 = entryRow("t1", 1_200, "cat-food-lunch", "acc-wx", morning, true, "早餐店")
+        val e2 = entryRow("t2", 4_500, "cat-food-lunch", "acc-wx", noon, true, "快餐")
+        val e3 = entryRow("t3", 18_000, "cat-food-lunch", "acc-card", night, true, "夜宵")
+        val e4 = entryRow("t4", 200_000, "cat-home-rent", "acc-wx", rentTime, false, "房东")
 
         val entries = listOf(e1, e2, e3, e4)
         val buckets = FinancialAnalytics.computeTicketDistribution(entries, emptyMap())
@@ -249,16 +297,16 @@ class FinancialAnalyticsTest {
             LocalDate.of(2026, month, day).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
 
         val expenses = (1..8).map { idx ->
-            EntryEntity("e$idx", "l1", EntryType.EXPENSE, 1_500, "cat-food-lunch", "acc-wx", null, ts(idx.coerceAtMost(8), 5), true, "凯路创新", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)
+            entryRow("e$idx", 1_500, "cat-food-lunch", "acc-wx", ts(idx.coerceAtMost(8), 5), true, "凯路创新", source = EntrySource.IMPORT)
         } + listOf(
-            EntryEntity("e-tuition", "l1", EntryType.EXPENSE, 731_000, "cat-edu-tuition", "acc-wx", null, ts(8, 23), true, "岭南师范学院", "平台缴费", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("e-dinner", "l1", EntryType.EXPENSE, 14_000, "cat-food-lunch", "acc-wx", null, ts(9, 10, 18), true, "火锅店", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
+            entryRow("e-tuition", 731_000, "cat-edu-tuition", "acc-wx", ts(8, 23), true, "岭南师范学院", "平台缴费", source = EntrySource.IMPORT),
+            entryRow("e-dinner", 14_000, "cat-food-lunch", "acc-wx", ts(9, 10, 18), true, "火锅店", source = EntrySource.IMPORT),
         )
         val incomes = listOf(
-            EntryEntity("i-fam", "l1", EntryType.INCOME, 200_000, "cat-other-income-allowance", "acc-wx", null, ts(9, 1), true, "爸爸", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("i-work", "l1", EntryType.INCOME, 30_000, "cat-salary-part", "acc-wx", null, ts(9, 2), true, "课时费", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("i-aa1", "l1", EntryType.INCOME, 3_500, "cat-other-income-aa", "acc-wx", null, ts(9, 10, 19), true, "同学A", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("i-aa2", "l1", EntryType.INCOME, 3_500, "cat-other-income-aa", "acc-wx", null, ts(9, 10, 20), true, "同学B", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
+            incomeRow("i-fam", 200_000, "cat-other-income-allowance", ts(9, 1), "爸爸", EntrySource.IMPORT),
+            incomeRow("i-work", 30_000, "cat-salary-part", ts(9, 2), "课时费", EntrySource.IMPORT),
+            incomeRow("i-aa1", 3_500, "cat-other-income-aa", ts(9, 10, 19), "同学A", EntrySource.IMPORT),
+            incomeRow("i-aa2", 3_500, "cat-other-income-aa", ts(9, 10, 20), "同学B", EntrySource.IMPORT),
         )
 
         val outliers = FinancialAnalytics.analyzeOutliers(expenses, emptyMap(), 300)
@@ -302,13 +350,13 @@ class FinancialAnalyticsTest {
         // 高频但金额浮动大的零售/外卖/超市不应进入周期订阅榜
         val retailNoise = (1..4).flatMap { m ->
             listOf(
-                EntryEntity("mt-$m-1", "l1", EntryType.EXPENSE, 1800L * m, "cat-food-lunch", "acc-wx", null, ts(m, 3), true, "美团", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-                EntryEntity("mt-$m-2", "l1", EntryType.EXPENSE, 6500L, "cat-food-lunch", "acc-wx", null, ts(m, 9), true, "美团", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-                EntryEntity("sm-$m", "l1", EntryType.EXPENSE, 900L * m, "cat-shop-supplies", "acc-wx", null, ts(m, 14), true, "师苑超市", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
+                entryRow("mt-$m-1", 1800L * m, "cat-food-lunch", "acc-wx", ts(m, 3), true, "美团", source = EntrySource.IMPORT),
+                entryRow("mt-$m-2", 6500L, "cat-food-lunch", "acc-wx", ts(m, 9), true, "美团", source = EntrySource.IMPORT),
+                entryRow("sm-$m", 900L * m, "cat-shop-supplies", "acc-wx", ts(m, 14), true, "师苑超市", source = EntrySource.IMPORT),
             )
         }
         val trueSubscription = (1..3).map { m ->
-            EntryEntity("icloud-$m", "l1", EntryType.EXPENSE, 2_100L, "cat-sub-cloud", "acc-wx", null, ts(m, 1), true, "iCloud", "", EntrySource.IMPORT, createdAt = now, updatedAt = now)
+            entryRow("icloud-$m", 2_100L, "cat-sub-cloud", "acc-wx", ts(m, 1), true, "iCloud", source = EntrySource.IMPORT)
         }
         val patterns = FinancialAnalytics.detectRecurringPatterns(retailNoise + trueSubscription, allCats, zone)
         assertEquals(listOf("iCloud"), patterns.map { it.merchant })
@@ -316,17 +364,17 @@ class FinancialAnalyticsTest {
 
         // 无关的小额零售 + 隔夜随机小额转账/群红包不应误匹配成 AA
         val noiseExpenses = listOf(
-            EntryEntity("shop-12", "l1", EntryType.EXPENSE, 1_250L, "cat-shop-supplies", "acc-wx", null, ts(5, 10, 12), true, "便利店", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("game-18", "l1", EntryType.EXPENSE, 1_800L, "cat-shop-supplies", "acc-wx", null, ts(5, 10, 15), true, "游戏充值", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("meal-170", "l1", EntryType.EXPENSE, 17_000L, "cat-food-lunch", "acc-wx", null, ts(5, 11, 18), true, "聚餐火锅", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
+            entryRow("shop-12", 1_250L, "cat-shop-supplies", "acc-wx", ts(5, 10, 12), true, "便利店", source = EntrySource.IMPORT),
+            entryRow("game-18", 1_800L, "cat-shop-supplies", "acc-wx", ts(5, 10, 15), true, "游戏充值", source = EntrySource.IMPORT),
+            entryRow("meal-170", 17_000L, "cat-food-lunch", "acc-wx", ts(5, 11, 18), true, "聚餐火锅", source = EntrySource.IMPORT),
         )
         val noiseIncomes = listOf(
-            EntryEntity("inc-3", "l1", EntryType.INCOME, 300L, "cat-other-income-aa", "acc-wx", null, ts(5, 10, 14), true, "路人", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("inc-gift", "l1", EntryType.INCOME, 355L, "cat-other-income-gift", "acc-wx", null, ts(5, 10, 16), true, "群红包", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("inc-aa1", "l1", EntryType.INCOME, 4_250L, "cat-other-income-aa", "acc-wx", null, ts(5, 11, 19), true, "室友A", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("inc-aa2", "l1", EntryType.INCOME, 4_250L, "cat-other-income-aa", "acc-wx", null, ts(5, 11, 20), true, "室友B", "", EntrySource.IMPORT, createdAt = now, updatedAt = now),
-            EntryEntity("inc-freelance", "l1", EntryType.INCOME, 80_000L, "cat-side-income-freelance", "acc-wx", null, ts(5, 12, 10), true, "项目外包", "", EntrySource.MANUAL, createdAt = now, updatedAt = now),
-            EntryEntity("inc-scholar", "l1", EntryType.INCOME, 100_000L, "cat-other-income-scholarship", "acc-wx", null, ts(5, 13, 10), true, "奖学金", "", EntrySource.MANUAL, createdAt = now, updatedAt = now),
+            incomeRow("inc-3", 300L, "cat-other-income-aa", ts(5, 10, 14), "路人", EntrySource.IMPORT),
+            incomeRow("inc-gift", 355L, "cat-other-income-gift", ts(5, 10, 16), "群红包", EntrySource.IMPORT),
+            incomeRow("inc-aa1", 4_250L, "cat-other-income-aa", ts(5, 11, 19), "室友A", EntrySource.IMPORT),
+            incomeRow("inc-aa2", 4_250L, "cat-other-income-aa", ts(5, 11, 20), "室友B", EntrySource.IMPORT),
+            incomeRow("inc-freelance", 80_000L, "cat-side-income-freelance", ts(5, 12, 10), "项目外包"),
+            incomeRow("inc-scholar", 100_000L, "cat-other-income-scholarship", ts(5, 13, 10), "奖学金"),
         )
         val aa = FinancialAnalytics.detectPotentialAaOffsets(noiseExpenses + noiseIncomes, emptyMap(), zone)
         assertEquals(setOf("meal-170"), aa.matchedExpenseIds)

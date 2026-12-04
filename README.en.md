@@ -26,7 +26,7 @@
 [Dual Themes](#warm-paper--deep-ink-themes) ·
 [Invariants](#accounting-invariants--privacy) ·
 [Architecture](#layered-architecture) ·
-[Build from Source](#build-from-source) ·
+[Build from Source](#install--build-from-source) ·
 [**简体中文**](README.md)
 
 </div>
@@ -126,9 +126,13 @@ See [Features & Boundaries](docs/FEATURES.md) for the complete matrix and disclo
   <img src="docs/assets/architecture.svg" alt="Mochi layered architecture" width="1280">
 </picture>
 
-- **`ui/`**: Jetpack Compose screens, Warm Paper / Deep Ink theme tokens, shared components, and transitions. Communicates strictly via `MochiViewModel`.
-- **`domain/`**: **Pure Kotlin with zero Android dependencies**—houses `Money`, `AccountMath`, `AccountingRules`, `StatsEngine`, `StatsRange`, and `QuickEntryParser`, enabling fast JVM verification.
-- **`data/`**: Room database (schema v6, explicit `Migration` paths and exported `app/schemas/` snapshots), transactional `MochiRepository`, CSV/XLSX parsers, and encrypted backup codec.
+- **16-Module Clean Architecture + Hilt (KSP)**: Governed by `build-logic` convention plugins across 16 Gradle subprojects, replacing the legacy monolith and manual container:
+  - **`:core:domain`**: **Pure Kotlin with zero Android dependencies**—houses `Money`, `StatsRange`, financial primitives, and invariants for fast JVM verification.
+  - **`:core:datastore` & `:core:database`**: Jetpack DataStore + `LegacyPrefsMigrator` (lossless migration from legacy preferences); Room 2.7.1 (schema v7, exported `core/database/schemas/` v1–v7 snapshots and explicit `Migration` paths) plus Paging3 `PagingSource`.
+  - **`:core:data`**: Aggregate-split repositories (`LedgerRepository`, `AccountRepository`, `EntryRepository`, `PlanningRepository`, `ImportRepository`, `HealthRepository`) and `MochiSessionState` owning transactional writes, statement parsing/isolation, and encrypted backups.
+  - **`:core:designsystem` / `:core:navigation` / `:core:ui`**: Warm Paper / Deep Ink theme tokens, type-safe Navigation Compose routes, and reusable stationery components.
+  - **7 Scoped `:feature:*` Modules (`home` / `entry` / `bills` / `stats` / `assets` / `import` / `manage`) + `:app`**: Feature screens backed by scoped `@HiltViewModel`s; `:app` remains a thin shell with `AppShellViewModel`, app lock, WorkManager workers, and home widget.
+  - **`:benchmark` & Compose Stability**: Compose compiler stability config (`config/compose/stability.conf`) and release Baseline / Startup Profiles (`app/src/release/generated/baselineProfiles/`).
 
 Read the full specification in [Architecture Notes](docs/ARCHITECTURE.md).
 
@@ -152,14 +156,20 @@ Requires **JDK 17** and **Android SDK 35**:
 # Assemble Debug APK
 ./gradlew :app:assembleDebug
 
-# Run JVM & Robolectric Unit Tests
-./gradlew :app:testDebugUnitTest
+# Run all JVM & Robolectric Unit Tests across modules
+./gradlew :core:domain:test testDebugUnitTest
 
-# Run Android Lint
-./gradlew :app:lintDebug
+# Run Detekt (zero baselines + Ktlint formatting) & Android Lint
+./gradlew detekt lintDebug
+
+# Run Robolectric Screenshot Tests
+./gradlew :app:testDebugUnitTest -PonlyScreenshots=true
+
+# Build reproducible unsigned Release APK (see docs/REPRODUCIBLE_BUILD.md)
+./gradlew :app:assembleRelease
 ```
 
-> On Windows, use `.\gradlew.bat`. Pass `-PuseChinaMirrors=true` if you need Aliyun Maven mirrors in mainland China. See [Development Guide](docs/DEVELOPMENT.md) for signing and artifact paths.
+> On Windows, use `.\gradlew.bat`. Pass `-PuseChinaMirrors=true` if you need Aliyun Maven mirrors in mainland China. See [Development Guide](docs/DEVELOPMENT.md) and [Reproducible Builds](docs/REPRODUCIBLE_BUILD.md) for signing, Baseline Profiles, and verification steps.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/divider-dark.svg">
@@ -169,14 +179,14 @@ Requires **JDK 17** and **Android SDK 35**:
 
 ## Documentation & Community
 
-- **Docs (中文)**: [Documentation Index](docs/README.md) · [Install](docs/INSTALL.md) · [Usage](docs/USAGE.md) · [Screenshots](docs/SCREENSHOTS.md) · [Features](docs/FEATURES.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md)
+- **Docs (中文)**: [Documentation Index](docs/README.md) · [Install](docs/INSTALL.md) · [Usage](docs/USAGE.md) · [Screenshots](docs/SCREENSHOTS.md) · [Features](docs/FEATURES.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Reproducible Builds](docs/REPRODUCIBLE_BUILD.md)
 - **Community & Governance**: [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ### License
 
 Source code and documentation are licensed under the [MIT License](LICENSE).
 
-The bundled `app/src/main/res/font/mochi_serif.otf` subset of **Noto Serif CJK SC** is separately licensed under the [SIL Open Font License 1.1](app/src/main/assets/licenses/NotoSerifCJK-OFL.txt) and is not covered by the MIT License.
+The bundled `core/designsystem/src/main/res/font/mochi_serif.otf` subset of **Noto Serif CJK SC** is separately licensed under the [SIL Open Font License 1.1](app/src/main/assets/licenses/NotoSerifCJK-OFL.txt) and is not covered by the MIT License.
 
 <div align="center">
 

@@ -33,13 +33,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Verify Core Unit Tests & Build Debug Preview APK
+      - name: Verify Static Checks, Unit Tests & Build Debug Preview APK
         run: >
-          ./gradlew :app:testDebugUnitTest
-          --tests "com.mochi.ledger.domain.*"
-          --tests "com.mochi.ledger.data.*"
-          --tests "com.mochi.ledger.notification.*"
-          --tests "com.mochi.ledger.widget.*"
+          ./gradlew
+          detekt
+          :core:domain:test
+          testDebugUnitTest
+          :app:lintDebug
           :app:assembleDebug
           --no-daemon
 

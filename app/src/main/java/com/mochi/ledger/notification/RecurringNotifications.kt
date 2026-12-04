@@ -50,7 +50,7 @@ object RecurringNotifications {
         val whenText = when (daysUntilDue) {
             0L -> "今天还款"
             1L -> "明天还款"
-            else -> "${daysUntilDue} 天后还款"
+            else -> "$daysUntilDue 天后还款"
         }
         val body = "$accountName · 待还 ${Money.formatMinor(amountMinor)} · $dueText · $whenText"
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -92,7 +92,7 @@ object RecurringNotifications {
         val whenText = when (days) {
             0L -> "今天到期"
             1L -> "明天到期"
-            else -> "${days} 天后到期"
+            else -> "$days 天后到期"
         }
         val body = "${reminder.rule.name} · ${Money.formatMinor(reminder.rule.amountMinor)} · $whenText"
         val intent = Intent(context, MainActivity::class.java).apply {
